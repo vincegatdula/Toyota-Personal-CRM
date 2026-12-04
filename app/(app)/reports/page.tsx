@@ -7,6 +7,7 @@ import { FilterBar, FilterField } from "@/components/shared/filter-bar";
 import { DateRangeFilter } from "@/components/shared/date-range-filter";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { FilterApplyButton } from "@/components/shared/filter-apply-button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -79,7 +80,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </FilterField>
         <DateRangeFilter from={resolvedRange.from} to={resolvedRange.to} preset={resolvedRange.preset} />
         <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-          <Button type="submit" variant="outline" className="h-10">View</Button>
+          <FilterApplyButton label="View" />
           <Button asChild type="button" variant="ghost" className="h-10"><Link href="/reports">Reset</Link></Button>
         </div>
         <p className="w-full text-[11px] text-muted-foreground sm:ml-auto sm:w-auto sm:self-end sm:pb-2.5">

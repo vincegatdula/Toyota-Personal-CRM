@@ -1,7 +1,7 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 
 export function DeleteForm({
   action,
@@ -22,9 +22,9 @@ export function DeleteForm({
       }}
     >
       <input type="hidden" name="id" value={id} />
-      <Button type="submit" variant="destructive" size="sm">
+      <SubmitButton type="submit" variant="destructive" size="sm" pendingText="Deleting…">
         <Trash2 /> {label}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
-import { Loader2, Plus, Search, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import {
   deleteVehicleModel,
   saveVehicleModel,
@@ -9,6 +9,7 @@ import {
 } from "@/app/actions/settings";
 import { initialActionState } from "@/lib/actions-helpers";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -50,8 +51,8 @@ function AddModelForm() {
         />
       </div>
       <div className="flex items-end gap-1.5">
-        <Button type="submit" size="sm" disabled={pending}>
-          {pending ? <Loader2 className="animate-spin" /> : <Plus />}
+        <Button type="submit" size="sm" pending={pending} pendingText="Saving…">
+          <Plus />
           Add
         </Button>
       </div>
@@ -151,9 +152,9 @@ export function ModelsManager({
                       name="is_active"
                       value={String(!model.is_active)}
                     />
-                    <Button type="submit" size="sm" variant="ghost">
+                    <SubmitButton type="submit" size="sm" variant="ghost" pendingText={model.is_active ? "Hiding…" : "Showing…"}>
                       {model.is_active ? "Hide" : "Show"}
-                    </Button>
+                    </SubmitButton>
                   </form>
                   <DeleteForm
                     action={deleteVehicleModel}

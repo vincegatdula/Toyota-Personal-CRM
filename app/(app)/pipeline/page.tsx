@@ -4,6 +4,7 @@ import { FilterBar } from "@/components/shared/filter-bar";
 import { DateRangeFilter } from "@/components/shared/date-range-filter";
 import { PipelineBoard } from "@/components/pipeline/board";
 import { Button } from "@/components/ui/button";
+import { FilterApplyButton } from "@/components/shared/filter-apply-button";
 import { getPipelineLeads } from "@/lib/data/leads";
 import { getOptions, optionLabels } from "@/lib/data/options";
 import { parseDateRangeParams, resolveDateRange } from "@/lib/date-range";
@@ -39,7 +40,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
       <FilterBar>
         <DateRangeFilter from={dateRange.from} to={dateRange.to} preset={dateRange.preset} />
         <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-          <Button type="submit" variant="outline" className="h-10">Apply</Button>
+          <FilterApplyButton />
           <Button asChild type="button" variant="ghost" className="h-10"><a href="/pipeline">Reset</a></Button>
         </div>
       </FilterBar>

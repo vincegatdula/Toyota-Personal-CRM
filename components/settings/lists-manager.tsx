@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Plus, Save } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Save } from "lucide-react";
 import {
   deleteDropdownOption,
   moveDropdownOption,
@@ -11,6 +11,7 @@ import {
 import { initialActionState } from "@/lib/actions-helpers";
 import { OPTION_CATEGORY_LABELS } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -60,8 +61,8 @@ function OptionRow({
           />
           Active
         </label>
-        <Button type="submit" size="sm" variant="ghost" disabled={pending} title="Save">
-          {pending ? <Loader2 className="animate-spin" /> : <Save />}
+        <Button type="submit" size="sm" variant="ghost" pending={pending} pendingText="Saving…" title="Save">
+          <Save />
         </Button>
         {!state.ok && state.error ? (
           <span className="w-full text-[10px] text-red-600">{state.error}</span>
@@ -71,23 +72,19 @@ function OptionRow({
         <form action={moveDropdownOption}>
           <input type="hidden" name="id" value={option.id} />
           <input type="hidden" name="direction" value="up" />
-          <Button type="submit" size="icon-sm" variant="ghost" disabled={first} title="Move up">
-            <ArrowUp />
-          </Button>
+          <SubmitButton type="submit" size="icon-sm" variant="ghost" disabled={first} title="Move up" pendingText="…"><ArrowUp /></SubmitButton>
         </form>
         <form action={moveDropdownOption}>
           <input type="hidden" name="id" value={option.id} />
           <input type="hidden" name="direction" value="down" />
-          <Button type="submit" size="icon-sm" variant="ghost" disabled={last} title="Move down">
-            <ArrowDown />
-          </Button>
+          <SubmitButton type="submit" size="icon-sm" variant="ghost" disabled={last} title="Move down" pendingText="…"><ArrowDown /></SubmitButton>
         </form>
         <form action={toggleDropdownOption}>
           <input type="hidden" name="id" value={option.id} />
           <input type="hidden" name="is_active" value={String(!option.is_active)} />
-          <Button type="submit" size="sm" variant="ghost">
+          <SubmitButton type="submit" size="sm" variant="ghost" pendingText={option.is_active ? "Hiding…" : "Showing…"}>
             {option.is_active ? "Hide" : "Show"}
-          </Button>
+          </SubmitButton>
         </form>
         {option.is_system ? (
           <Badge tone="neutral">System</Badge>
@@ -126,8 +123,8 @@ function AddOptionForm({ category }: { category: string }) {
           required
         />
       </div>
-      <Button type="submit" size="sm" disabled={pending}>
-        {pending ? <Loader2 className="animate-spin" /> : <Plus />}
+      <Button type="submit" size="sm" pending={pending} pendingText="Saving…">
+        <Plus />
         Add
       </Button>
       {!state.ok && state.error ? (

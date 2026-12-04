@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Loader2, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { saveTarget } from "@/app/actions/settings";
 import { initialActionState } from "@/lib/actions-helpers";
 import { MONTH_NAMES } from "@/lib/constants";
@@ -150,8 +150,8 @@ export function TargetsManager({
                     ? "No personal target yet. Saving will create one that overrides the workbook default shown here."
                     : "No target exists for this month yet. Saving creates one."}
               </p>
-              <Button type="submit" size="sm" disabled={pending}>
-                {pending ? <Loader2 className="animate-spin" /> : <Save />}
+              <Button type="submit" size="sm" pending={pending} pendingText="Saving…">
+                <Save />
                 Save target
               </Button>
             </div>

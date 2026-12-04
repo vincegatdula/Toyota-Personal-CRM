@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { addActivity } from "@/app/actions/leads";
 import { initialActionState } from "@/lib/actions-helpers";
 import { Button } from "@/components/ui/button";
@@ -93,8 +93,8 @@ export function ActivityForm({
           placeholder="e.g. Waiting for bank approval"
         />
       </div>
-      <Button type="submit" size="sm" className="w-full" disabled={pending}>
-        {pending ? <Loader2 className="animate-spin" /> : <Plus />}
+      <Button type="submit" size="sm" className="w-full" pending={pending} pendingText="Logging…">
+        <Plus />
         Log activity
       </Button>
     </form>

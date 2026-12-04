@@ -7,6 +7,7 @@ import { Pagination } from "@/components/shared/pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DateRangeFilter } from "@/components/shared/date-range-filter";
 import { Button } from "@/components/ui/button";
+import { FilterApplyButton } from "@/components/shared/filter-apply-button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { FinancingBadge } from "@/components/ui/status-badge";
@@ -83,7 +84,7 @@ export default async function FinancingPage({ searchParams }: { searchParams: Pr
           {banks.map((bank) => (<option key={bank} value={bank}>{bank}</option>))}
         </Select></FilterField>
         <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-          <Button type="submit" variant="outline" className="h-10">Apply</Button>
+          <FilterApplyButton />
           {hasFilters ? <Button asChild variant="ghost" className="h-10"><Link href="/financing"><SearchX /> Reset</Link></Button> : null}
         </div>
       </FilterBar>

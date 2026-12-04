@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Loader2, UserRoundCog } from "lucide-react";
+import { UserRoundCog } from "lucide-react";
 import { adminReassignLead } from "@/app/actions/admin";
 import { initialActionState } from "@/lib/actions-helpers";
 import { Button } from "@/components/ui/button";
@@ -48,8 +48,8 @@ export function ReassignLeadCard({
             <Label htmlFor="note">Reassignment note (optional)</Label>
             <Textarea id="note" name="note" rows={2} placeholder="Reason or handoff note" />
           </div>
-          <Button type="submit" size="sm" variant="outline" className="w-full" disabled={pending}>
-            {pending ? <Loader2 className="animate-spin" /> : <UserRoundCog />}
+          <Button type="submit" size="sm" variant="outline" className="w-full" pending={pending} pendingText="Reassigning…">
+            <UserRoundCog />
             Reassign lead
           </Button>
         </form>

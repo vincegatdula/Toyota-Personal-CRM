@@ -7,6 +7,7 @@ import { Pagination } from "@/components/shared/pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DateRangeFilter } from "@/components/shared/date-range-filter";
 import { Button } from "@/components/ui/button";
+import { FilterApplyButton } from "@/components/shared/filter-apply-button";
 import { Select } from "@/components/ui/select";
 import { PipelineBadge } from "@/components/ui/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +43,11 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
   const context = await getAuthContext();
   const isAdmin = context.isAdmin;
   const archived = one(params.archived) === "1";
-  const dateRange = resolveDateRange(parseDateRangeParams(params));
+  const rawDateRange = parseDateRangeParams(params);
+  const hasExplicitDateRange = Boolean(rawDateRange.from || rawDateRange.to || rawDateRange.preset);
+  const dateRange = hasExplicitDateRange
+    ? resolveDateRange(rawDateRange)
+    : resolveDateRange({ preset: "this_month" });
   const filters = {
     q: one(params.q),
     source: one(params.source),
@@ -70,7 +75,15 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
   const sources = optionLabels(options, OPTION_CATEGORIES.leadSource);
   const statuses = optionLabels(options, OPTION_CATEGORIES.pipelineStatus);
   const transactions = optionLabels(options, OPTION_CATEGORIES.transactionType);
-  const activeFilters = [filters.q, filters.source, filters.status, filters.followUp, filters.timeline, filters.owner, dateRange.from, dateRange.to].filter(Boolean).length;
+  const activeFilters = [
+    filters.q,
+    filters.source,
+    filters.status,
+    filters.followUp,
+    filters.timeline,
+    filters.owner,
+    hasExplicitDateRange ? dateRange.from || dateRange.to || dateRange.preset : undefined,
+  ].filter(Boolean).length;
   const resetHref = archived ? "/prospects?archived=1" : "/prospects";
 
   return (
@@ -127,7 +140,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
           <option value="name">Name A–Z</option>
         </Select></FilterField>
         <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-          <Button type="submit" variant="outline" className="h-10">Apply</Button>
+          <FilterApplyButton />
           {activeFilters ? <Button asChild variant="ghost" className="h-10"><Link href={resetHref}><SearchX /> Reset</Link></Button> : null}
         </div>
       </FilterBar>

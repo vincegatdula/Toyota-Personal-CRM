@@ -20,6 +20,8 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar, FilterField } from "@/components/shared/filter-bar";
 import { DateRangeFilter } from "@/components/shared/date-range-filter";
 import { Button } from "@/components/ui/button";
+import { FilterApplyButton } from "@/components/shared/filter-apply-button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PipelineBadge } from "@/components/ui/status-badge";
@@ -118,7 +120,7 @@ export default async function DashboardPage({
         </FilterField>
         <DateRangeFilter from={resolvedRange.from} to={resolvedRange.to} preset={resolvedRange.preset} />
         <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-          <Button type="submit" variant="outline" className="h-10">Apply</Button>
+          <FilterApplyButton />
           <Button asChild type="button" variant="ghost" className="h-10">
             <Link href="/dashboard">Reset</Link>
           </Button>
@@ -198,9 +200,9 @@ export default async function DashboardPage({
                         </Link>
                         <form action={completeFollowUp}>
                           <input type="hidden" name="id" value={lead.id} />
-                          <Button type="submit" size="icon-sm" variant="outline" aria-label="Mark follow-up complete">
+                          <SubmitButton type="submit" size="icon-sm" variant="outline" aria-label="Mark follow-up complete" pendingText="…">
                             <CheckCircle2 />
-                          </Button>
+                          </SubmitButton>
                         </form>
                       </div>
                     ))}

@@ -7,6 +7,8 @@ import { Pagination } from "@/components/shared/pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DateRangeFilter } from "@/components/shared/date-range-filter";
 import { Button } from "@/components/ui/button";
+import { FilterApplyButton } from "@/components/shared/filter-apply-button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { RecoveryBadge } from "@/components/ui/status-badge";
@@ -80,7 +82,7 @@ export default async function LostSalesPage({ searchParams }: { searchParams: Pr
           <option value="closed">Closed</option>
         </Select></FilterField>
         <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-          <Button type="submit" variant="outline" className="h-10">Apply</Button>
+          <FilterApplyButton />
           {hasFilters ? <Button asChild variant="ghost" className="h-10"><Link href="/lost-sales"><SearchX /> Reset</Link></Button> : null}
         </div>
       </FilterBar>
@@ -133,12 +135,12 @@ export default async function LostSalesPage({ searchParams }: { searchParams: Pr
                           <form action={updateLostRecovery}>
                             <input type="hidden" name="id" value={row.id} />
                             <input type="hidden" name="recovery_status" value="recovered" />
-                            <Button type="submit" size="sm" variant="outline">Recover</Button>
+                            <SubmitButton type="submit" size="sm" variant="outline" pendingText="Recovering…">Recover</SubmitButton>
                           </form>
                           <form action={updateLostRecovery}>
                             <input type="hidden" name="id" value={row.id} />
                             <input type="hidden" name="recovery_status" value="closed" />
-                            <Button type="submit" size="sm" variant="ghost">Close</Button>
+                            <SubmitButton type="submit" size="sm" variant="ghost" pendingText="Closing…">Close</SubmitButton>
                           </form>
                         </>
                       ) : (

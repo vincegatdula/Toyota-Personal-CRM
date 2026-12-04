@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { ImagePlus, Loader2, Save, Trash2 } from "lucide-react";
+import { ImagePlus, Save, Trash2 } from "lucide-react";
 import { removeProfileAvatar, saveProfile, uploadProfileAvatar } from "@/app/actions/settings";
 import { initialActionState } from "@/lib/actions-helpers";
 import { AVATAR_ACCEPT } from "@/lib/brand";
@@ -55,16 +55,10 @@ export function ProfileForm({
                 <Label htmlFor="avatar">Upload image</Label>
                 <Input id="avatar" name="avatar" type="file" accept={AVATAR_ACCEPT} className="max-w-[280px]" />
               </div>
-              <Button type="submit" size="sm" variant="outline" disabled={uploadPending}>
-                {uploadPending ? <Loader2 className="animate-spin" /> : <ImagePlus />}
-                Upload
-              </Button>
+              <Button type="submit" size="sm" variant="outline" pending={uploadPending} pendingText="Uploading…"><ImagePlus />Upload photo</Button>
             </form>
             <form action={removeAction}>
-              <Button type="submit" size="sm" variant="ghost" disabled={removePending || !avatarUrl}>
-                {removePending ? <Loader2 className="animate-spin" /> : <Trash2 />}
-                Remove
-              </Button>
+              <Button type="submit" size="sm" variant="ghost" disabled={!avatarUrl} pending={removePending} pendingText="Removing…"><Trash2 />Remove</Button>
             </form>
           </div>
         </CardContent>
@@ -115,8 +109,8 @@ export function ProfileForm({
 
             <div className="flex items-center justify-between gap-2 border-t border-border pt-3 sm:col-span-2">
               <p className="text-[11px] text-muted-foreground">Signed in as {email}</p>
-              <Button type="submit" size="sm" disabled={pending}>
-                {pending ? <Loader2 className="animate-spin" /> : <Save />}
+              <Button type="submit" size="sm" pending={pending} pendingText="Saving…">
+                <Save />
                 Save profile
               </Button>
             </div>

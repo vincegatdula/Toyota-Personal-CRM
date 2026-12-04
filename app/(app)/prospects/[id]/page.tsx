@@ -19,6 +19,7 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -116,10 +117,10 @@ export default async function ProspectDetailPage({
                 name="archived"
                 value={lead.is_archived ? "0" : "1"}
               />
-              <Button type="submit" size="sm" variant="outline">
+              <SubmitButton type="submit" size="sm" variant="outline" pendingText={lead.is_archived ? "Restoring…" : "Archiving…"}>
                 {lead.is_archived ? <ArchiveRestore /> : <Archive />}
                 {lead.is_archived ? "Restore" : "Archive"}
-              </Button>
+              </SubmitButton>
             </form>
           </>
         }
@@ -404,9 +405,9 @@ export default async function ProspectDetailPage({
                   {openFollowUp ? (
                     <form action={completeFollowUp} className="mt-2">
                       <input type="hidden" name="id" value={lead.id} />
-                      <Button type="submit" size="sm" variant="outline" className="w-full">
+                      <SubmitButton type="submit" size="sm" variant="outline" className="w-full" pendingText="Updating…">
                         <CheckCircle2 /> Mark follow-up complete
-                      </Button>
+                      </SubmitButton>
                     </form>
                   ) : null}
                 </div>
@@ -439,9 +440,9 @@ export default async function ProspectDetailPage({
                     defaultValue={lead.next_action_due_date ?? ""}
                   />
                 </div>
-                <Button type="submit" size="sm" className="w-full">
+                <SubmitButton type="submit" size="sm" className="w-full" pendingText="Updating…">
                   Update next action
-                </Button>
+                </SubmitButton>
               </form>
             </CardContent>
           </Card>

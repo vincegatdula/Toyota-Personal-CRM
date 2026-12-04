@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
-import { Loader2, Save, UserPlus, KeyRound } from "lucide-react";
+import { Save, UserPlus, KeyRound } from "lucide-react";
 import { adminCreateUser, adminSaveTargetForUser, adminSetUserPassword, adminUpdateUser } from "@/app/actions/admin";
 import { initialActionState } from "@/lib/actions-helpers";
 import { MONTH_NAMES } from "@/lib/constants";
@@ -65,7 +65,7 @@ export function AdminUsersManager({
             <div className="space-y-1.5"><Label htmlFor="new_title">Title / position</Label><Input id="new_title" name="title" /></div>
             <div className="sm:col-span-2"><ActionMessage state={createState} /></div>
             <div className="sm:col-span-2 flex justify-end">
-              <Button type="submit" size="sm" disabled={createPending}>{createPending ? <Loader2 className="animate-spin" /> : <UserPlus />}Create user</Button>
+              <Button type="submit" size="sm" pending={createPending} pendingText="Creating…"><UserPlus />Create user</Button>
             </div>
           </form>
         </CardContent>
@@ -124,7 +124,7 @@ export function AdminUsersManager({
                     <div className="space-y-1.5"><Label htmlFor="edit_status">Status line</Label><Input id="edit_status" name="status" defaultValue={selected.status ?? ""} /></div>
                     <div className="sm:col-span-2"><ActionMessage state={updateState} /></div>
                     <div className="sm:col-span-2 flex justify-end">
-                      <Button type="submit" size="sm" disabled={updatePending}>{updatePending ? <Loader2 className="animate-spin" /> : <Save />}Save user</Button>
+                      <Button type="submit" size="sm" pending={updatePending} pendingText="Saving…"><Save />Save user</Button>
                     </div>
                   </form>
                 </CardContent>
@@ -139,7 +139,7 @@ export function AdminUsersManager({
                   <form action={passwordAction} key={`pw-${selected.id}`} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="user_id" value={selected.id} />
                     <div className="min-w-[240px] flex-1 space-y-1.5"><Label htmlFor="edit_password">New password</Label><Input id="edit_password" name="password" type="password" minLength={8} required /></div>
-                    <Button type="submit" size="sm" variant="outline" disabled={passwordPending}>{passwordPending ? <Loader2 className="animate-spin" /> : <KeyRound />}Update password</Button>
+                    <Button type="submit" size="sm" variant="outline" pending={passwordPending} pendingText="Updating…"><KeyRound />Update password</Button>
                     <div className="w-full"><ActionMessage state={passwordState} /></div>
                   </form>
                 </CardContent>
@@ -166,7 +166,7 @@ export function AdminUsersManager({
                     <div className="space-y-1.5"><Label htmlFor="admin_tfs_target">TFS target</Label><Input id="admin_tfs_target" name="tfs_target" type="number" min={0} defaultValue={0} /></div>
                     <div className="sm:col-span-3"><ActionMessage state={targetState} /></div>
                     <div className="sm:col-span-3 flex justify-end">
-                      <Button type="submit" size="sm" disabled={targetPending}>{targetPending ? <Loader2 className="animate-spin" /> : <Save />}Save user target</Button>
+                      <Button type="submit" size="sm" pending={targetPending} pendingText="Saving…"><Save />Save user target</Button>
                     </div>
                   </form>
                 </CardContent>

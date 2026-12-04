@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { FilterApplyButton } from "@/components/shared/filter-apply-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { normalizedDateRangeForInput, resolveDateRange, type DateRangePreset } from "@/lib/date-range";
@@ -72,7 +73,7 @@ export function DateRangeFilter({
 export function DateRangeActions({ resetHref }: { resetHref: string }) {
   return (
     <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-      <Button type="submit" variant="outline" className="h-10">Apply</Button>
+      <FilterApplyButton />
       <Button asChild type="button" variant="ghost" className="h-10">
         <a href={resetHref}>Reset</a>
       </Button>

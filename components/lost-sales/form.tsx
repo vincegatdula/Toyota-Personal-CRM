@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
-import { Loader2, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { saveLostSale } from "@/app/actions/lost-sales";
 import { initialActionState } from "@/lib/actions-helpers";
 import { Button } from "@/components/ui/button";
@@ -302,8 +302,8 @@ export function LostSaleForm({
         <Button asChild variant="outline" type="button">
           <Link href="/lost-sales">Cancel</Link>
         </Button>
-        <Button type="submit" disabled={pending}>
-          {pending ? <Loader2 className="animate-spin" /> : <Save />}
+        <Button type="submit" pending={pending} pendingText={record ? "Saving…" : "Marking…"}>
+          <Save />
           {record ? "Save lost sale" : "Mark lost"}
         </Button>
       </div>

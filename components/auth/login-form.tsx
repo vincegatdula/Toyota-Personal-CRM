@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Loader2, LogIn, UserPlus } from "lucide-react";
+import { LogIn, UserPlus } from "lucide-react";
 import { signIn, signUp, type AuthState } from "@/app/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -103,14 +103,13 @@ export function LoginForm({ next }: { next?: string }) {
           </p>
         ) : null}
 
-        <Button type="submit" className="w-full" disabled={pending}>
-          {pending ? (
-            <Loader2 className="animate-spin" />
-          ) : mode === "signin" ? (
-            <LogIn />
-          ) : (
-            <UserPlus />
-          )}
+        <Button
+          type="submit"
+          className="w-full"
+          pending={pending}
+          pendingText={mode === "signin" ? "Signing in…" : "Creating account…"}
+        >
+          {mode === "signin" ? <LogIn /> : <UserPlus />}
           {mode === "signin" ? "Sign in" : "Create account"}
         </Button>
       </form>
