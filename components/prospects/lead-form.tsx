@@ -42,7 +42,7 @@ export function LeadForm({
   lead?: Lead;
   options: OptionMap;
   models: VehicleModel[];
-  defaults?: { date_created?: string; lead_source?: string; pipeline_status?: string };
+  defaults?: { date_created?: string; lead_source?: string };
   cancelHref?: string;
 }) {
   const [state, formAction, pending] = useActionState(saveLead, initialActionState);
@@ -175,55 +175,57 @@ export function LeadForm({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="p-3.5">
-          <CardTitle>Pipeline & next action</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 p-3.5 pt-0 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="pipeline_status">Pipeline status *</Label>
-            <Select
-              id="pipeline_status"
-              name="pipeline_status"
-              required
-              defaultValue={lead?.pipeline_status ?? defaults?.pipeline_status ?? "New Prospect"}
-            >
-              {statuses.map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="last_contact_date">Last contact date</Label>
-            <Input
-              id="last_contact_date"
-              name="last_contact_date"
-              type="date"
-              defaultValue={lead?.last_contact_date ?? ""}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="next_action">Next action</Label>
-            <Input
-              id="next_action"
-              name="next_action"
-              defaultValue={lead?.next_action ?? ""}
-              placeholder="e.g. Send quotation"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="next_action_due_date">Next action due date</Label>
-            <Input
-              id="next_action_due_date"
-              name="next_action_due_date"
-              type="date"
-              defaultValue={lead?.next_action_due_date ?? ""}
-            />
-          </div>
-        </CardContent>
-      </Card>
+      {lead ? (
+        <Card>
+          <CardHeader className="p-3.5">
+            <CardTitle>Pipeline & next action</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 p-3.5 pt-0 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="pipeline_status">Pipeline status *</Label>
+              <Select
+                id="pipeline_status"
+                name="pipeline_status"
+                required
+                defaultValue={lead.pipeline_status ?? "New Prospect"}
+              >
+                {statuses.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="last_contact_date">Last contact date</Label>
+              <Input
+                id="last_contact_date"
+                name="last_contact_date"
+                type="date"
+                defaultValue={lead.last_contact_date ?? ""}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="next_action">Next action</Label>
+              <Input
+                id="next_action"
+                name="next_action"
+                defaultValue={lead.next_action ?? ""}
+                placeholder="e.g. Send quotation"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="next_action_due_date">Next action due date</Label>
+              <Input
+                id="next_action_due_date"
+                name="next_action_due_date"
+                type="date"
+                defaultValue={lead.next_action_due_date ?? ""}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader className="p-3.5">

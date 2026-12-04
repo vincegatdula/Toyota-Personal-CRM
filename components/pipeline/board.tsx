@@ -56,13 +56,17 @@ export function PipelineBoard({
         data.set("status", status);
         await updateLeadStatus(data);
         toast.success(`Moved ${lead.prospect_name} to ${status}`);
-      } catch {
+      } catch (error) {
         setItems((current) =>
           current.map((item) =>
             item.id === id ? { ...item, pipeline_status: previous } : item,
           ),
         );
-        toast.error("Could not move the prospect. Please try again.");
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not move the prospect. Please try again.",
+        );
       }
     });
   }

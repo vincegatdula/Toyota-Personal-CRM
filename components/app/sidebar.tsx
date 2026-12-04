@@ -16,8 +16,8 @@ export function Sidebar({
   isAdmin?: boolean;
 }) {
   return (
-    <aside className="sticky top-0 hidden h-screen w-[236px] shrink-0 flex-col border-r border-border bg-background px-3 py-4 lg:flex">
-      <Link href="/dashboard" className="mb-5 flex items-center gap-2 px-1.5">
+    <aside className="sticky top-0 hidden h-dvh w-[236px] shrink-0 flex-col border-r border-border bg-background px-3 py-4 lg:flex">
+      <Link href="/dashboard" className="mb-5 flex shrink-0 items-center gap-2 px-1.5">
         <BrandMark className="h-8 w-8" priorityHint />
         <span>
           <span className="block text-[13px] leading-tight font-semibold">
@@ -29,9 +29,11 @@ export function Sidebar({
         </span>
       </Link>
 
-      <NavItems isAdmin={isAdmin} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <NavItems isAdmin={isAdmin} />
+      </div>
 
-      <div className="mt-auto border-t border-border pt-3">
+      <div className="mt-3 shrink-0 border-t border-border pt-3">
         <Link
           href="/settings"
           className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 hover:bg-secondary"

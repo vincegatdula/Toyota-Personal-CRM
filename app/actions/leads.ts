@@ -3,7 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAuthContext } from "@/lib/auth";
-import { activitySchema, formToObject, leadSchema } from "@/lib/validation";
+import {
+  activitySchema,
+  formToObject,
+  leadCreateSchema,
+  leadUpdateSchema,
+} from "@/lib/validation";
+import { assertStatusHasSupport } from "@/lib/lead-status";
 import { actionError, n, type ActionState } from "@/lib/actions-helpers";
 import { manilaTimestamp, toDateOnly, todayISO } from "@/lib/dates";
 
@@ -24,51 +30,58 @@ export async function saveLead(
   let redirectTo: string | null = null;
   try {
     const payload = formToObject(formData);
-    const parsed = leadSchema.parse(payload);
     const id = n(formData.get("id"));
 
-    const values = {
-      date_created: parsed.date_created,
-      lead_source: parsed.lead_source,
-      prospect_name: parsed.prospect_name,
-      preferred_model: parsed.preferred_model ?? null,
-      transaction: parsed.transaction ?? null,
-      sales_channel: parsed.sales_channel ?? null,
-      purchase_timeline: parsed.purchase_timeline ?? null,
-      pipeline_status: parsed.pipeline_status,
-      last_contact_date: parsed.last_contact_date ?? null,
-      next_action: parsed.next_action ?? null,
-      next_action_due_date: parsed.next_action_due_date ?? null,
-      contact_number: parsed.contact_number ?? null,
-      email: parsed.email ?? null,
-      location: parsed.location ?? null,
-      remarks: parsed.remarks ?? null,
-      next_action_completed_at: parsed.next_action_due_date ? null : undefined,
-      ...(parsed.pipeline_status === "Lost"
-        ? { lost_at: new Date().toISOString() }
-        : {}),
-    };
-
     if (id) {
+      const parsed = leadUpdateSchema.parse(payload);
+      const values = {
+        date_created: parsed.date_created,
+        lead_source: parsed.lead_source,
+        prospect_name: parsed.prospect_name,
+        preferred_model: parsed.preferred_model ?? null,
+        transaction: parsed.transaction ?? null,
+        sales_channel: parsed.sales_channel ?? null,
+        purchase_timeline: parsed.purchase_timeline ?? null,
+        pipeline_status: parsed.pipeline_status,
+        last_contact_date: parsed.last_contact_date ?? null,
+        next_action: parsed.next_action ?? null,
+        next_action_due_date: parsed.next_action_due_date ?? null,
+        contact_number: parsed.contact_number ?? null,
+        email: parsed.email ?? null,
+        location: parsed.location ?? null,
+        remarks: parsed.remarks ?? null,
+        next_action_completed_at: parsed.next_action_due_date ? null : undefined,
+        ...(parsed.pipeline_status === "Lost"
+          ? { lost_at: new Date().toISOString() }
+          : {}),
+      };
+
       let beforeQuery = supabase
         .from("leads")
         .select("pipeline_status")
         .eq("id", id);
       if (!context.isAdmin) beforeQuery = beforeQuery.eq("owner_id", user.id);
       const { data: before } = await beforeQuery.maybeSingle();
+      if (!before) throw new Error("That prospect does not exist in your account.");
+      if (before.pipeline_status !== parsed.pipeline_status) {
+        await assertStatusHasSupport(
+          supabase,
+          context.isAdmin ? null : user.id,
+          id,
+          parsed.pipeline_status,
+        );
+      }
       let updateQuery = supabase
         .from("leads")
         .update(
-          before &&
-            before.pipeline_status === "Lost" &&
-            parsed.pipeline_status !== "Lost"
+          before.pipeline_status === "Lost" && parsed.pipeline_status !== "Lost"
             ? { ...values, lost_at: null }
             : values,
         );
       if (!context.isAdmin) updateQuery = updateQuery.eq("owner_id", user.id);
       const { error } = await updateQuery.eq("id", id);
       if (error) throw new Error(error.message);
-      if (before && before.pipeline_status !== parsed.pipeline_status) {
+      if (before.pipeline_status !== parsed.pipeline_status) {
         const { data: ownerLead } = await supabase
           .from("leads")
           .select("owner_id")
@@ -85,12 +98,27 @@ export async function saveLead(
       }
       redirectTo = `/prospects/${id}`;
     } else {
+      const parsed = leadCreateSchema.parse(payload);
       const { data, error } = await supabase
         .from("leads")
         .insert({
-          ...values,
-          owner_id: user.id,
+          date_created: parsed.date_created,
+          lead_source: parsed.lead_source,
+          prospect_name: parsed.prospect_name,
+          preferred_model: parsed.preferred_model ?? null,
+          transaction: parsed.transaction ?? null,
+          sales_channel: parsed.sales_channel ?? null,
+          purchase_timeline: parsed.purchase_timeline ?? null,
+          contact_number: parsed.contact_number ?? null,
+          email: parsed.email ?? null,
+          location: parsed.location ?? null,
+          remarks: parsed.remarks ?? null,
+          pipeline_status: "New Prospect",
+          last_contact_date: null,
+          next_action: null,
+          next_action_due_date: null,
           next_action_completed_at: null,
+          owner_id: user.id,
         })
         .select("id")
         .single();
@@ -216,6 +244,8 @@ export async function updateLeadStatus(formData: FormData) {
   const { data: before } = await beforeQuery.maybeSingle();
   if (!before || before.pipeline_status === status) return;
 
+  await assertStatusHasSupport(supabase, context.isAdmin ? null : user.id, id, status);
+
   let updateQuery = supabase
     .from("leads")
     .update({
@@ -223,7 +253,8 @@ export async function updateLeadStatus(formData: FormData) {
       lost_at: status === "Lost" ? new Date().toISOString() : null,
     });
   if (!context.isAdmin) updateQuery = updateQuery.eq("owner_id", user.id);
-  await updateQuery.eq("id", id);
+  const { error } = await updateQuery.eq("id", id);
+  if (error) throw new Error(error.message);
 
   await supabase.from("lead_activities").insert({
     lead_id: id,

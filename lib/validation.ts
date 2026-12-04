@@ -17,7 +17,7 @@ const requiredDate = z.string().trim().min(1, "Date is required");
 const requiredText = (label: string, max = 300) =>
   z.string().trim().min(1, `${label} is required`).max(max);
 
-export const leadSchema = z.object({
+const leadBaseSchema = z.object({
   date_created: requiredDate,
   lead_source: requiredText("Lead source", 120),
   prospect_name: requiredText("Prospect name", 200),
@@ -25,10 +25,6 @@ export const leadSchema = z.object({
   transaction: optionalText,
   sales_channel: optionalText,
   purchase_timeline: optionalDate,
-  pipeline_status: requiredText("Pipeline status", 120),
-  last_contact_date: optionalDate,
-  next_action: optionalText,
-  next_action_due_date: optionalDate,
   contact_number: optionalText,
   email: z
     .string()
@@ -41,6 +37,17 @@ export const leadSchema = z.object({
   location: optionalText,
   remarks: optionalText,
 });
+
+export const leadCreateSchema = leadBaseSchema;
+
+export const leadUpdateSchema = leadBaseSchema.extend({
+  pipeline_status: requiredText("Pipeline status", 120),
+  last_contact_date: optionalDate,
+  next_action: optionalText,
+  next_action_due_date: optionalDate,
+});
+
+export const leadSchema = leadUpdateSchema;
 
 export const activitySchema = z.object({
   lead_id: z.string().uuid(),

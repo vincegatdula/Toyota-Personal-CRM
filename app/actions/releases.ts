@@ -5,12 +5,15 @@ import { redirect } from "next/navigation";
 import { requireAuthContext } from "@/lib/auth";
 import { formToObject, releaseSchema } from "@/lib/validation";
 import { actionError, n, type ActionState } from "@/lib/actions-helpers";
+import { shouldAdvanceStatus } from "@/lib/lead-status";
 
 function revalidateReleases(leadId?: string) {
   revalidatePath("/releases");
   revalidatePath("/dashboard");
   revalidatePath("/reports");
   revalidatePath("/reservations");
+  revalidatePath("/prospects");
+  revalidatePath("/pipeline");
   if (leadId) revalidatePath(`/prospects/${leadId}`);
 }
 
@@ -75,18 +78,36 @@ export async function saveRelease(
       }
     }
 
-    if (parsed.update_lead_status) {
-      {
+    {
+      let leadQuery = supabase
+        .from("leads")
+        .select("pipeline_status")
+        .eq("id", parsed.lead_id);
+      if (!context.isAdmin) leadQuery = leadQuery.eq("owner_id", user.id);
+      const { data: leadBefore } = await leadQuery.maybeSingle();
+      if (leadBefore && shouldAdvanceStatus(leadBefore.pipeline_status, "Vehicle Released")) {
         let leadUpdate = supabase
           .from("leads")
           .update({
             pipeline_status: "Vehicle Released",
             last_contact_date: parsed.release_date,
             next_action_completed_at: new Date().toISOString(),
+            lost_at: null,
           })
           .eq("id", parsed.lead_id);
         if (!context.isAdmin) leadUpdate = leadUpdate.eq("owner_id", user.id);
-        await leadUpdate;
+        const { error } = await leadUpdate;
+        if (error) throw new Error(error.message);
+        if (leadBefore.pipeline_status !== "Vehicle Released") {
+          await supabase.from("lead_activities").insert({
+            lead_id: parsed.lead_id,
+            owner_id: lead.owner_id,
+            activity_type: "Status change",
+            activity_at: new Date().toISOString(),
+            summary: `Status changed from ${leadBefore.pipeline_status} to Vehicle Released`,
+            created_by: user.id,
+          });
+        }
       }
     }
 

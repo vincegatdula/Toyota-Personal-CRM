@@ -6,6 +6,7 @@ import { requireAuthContext } from "@/lib/auth";
 import { formToObject, lostSaleSchema } from "@/lib/validation";
 import { actionError, formValues, n, type ActionState } from "@/lib/actions-helpers";
 import { manilaTimestamp, todayISO } from "@/lib/dates";
+import { shouldAdvanceStatus } from "@/lib/lead-status";
 
 function revalidateLost(leadId?: string) {
   revalidatePath("/lost-sales");
@@ -90,15 +91,21 @@ export async function saveLostSale(
           .insert({ ...values, owner_id: lead.owner_id });
         if (error) throw new Error(error.message);
         {
-          let leadUpdate = supabase
-            .from("leads")
-            .update({
-              pipeline_status: "Lost",
-              lost_at: manilaTimestamp(`${parsed.date_marked_lost}T12:00`),
-            })
-            .eq("id", parsed.lead_id);
-          if (!context.isAdmin) leadUpdate = leadUpdate.eq("owner_id", user.id);
-          await leadUpdate;
+          let leadQuery = supabase.from("leads").select("pipeline_status").eq("id", parsed.lead_id);
+          if (!context.isAdmin) leadQuery = leadQuery.eq("owner_id", user.id);
+          const { data: beforeLead } = await leadQuery.maybeSingle();
+          if (beforeLead && shouldAdvanceStatus(beforeLead.pipeline_status, "Lost")) {
+            let leadUpdate = supabase
+              .from("leads")
+              .update({
+                pipeline_status: "Lost",
+                lost_at: manilaTimestamp(`${parsed.date_marked_lost}T12:00`),
+              })
+              .eq("id", parsed.lead_id);
+            if (!context.isAdmin) leadUpdate = leadUpdate.eq("owner_id", user.id);
+            const { error: leadError } = await leadUpdate;
+            if (leadError) throw new Error(leadError.message);
+          }
         }
         await supabase.from("lead_activities").insert({
           lead_id: parsed.lead_id,

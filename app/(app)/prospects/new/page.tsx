@@ -19,7 +19,7 @@ export default async function NewProspectPage() {
       <LeadForm
         options={options}
         models={models}
-        defaults={{ date_created: todayISO(), pipeline_status: "New Prospect" }}
+        defaults={{ date_created: todayISO() }}
       />
     </div>
   );

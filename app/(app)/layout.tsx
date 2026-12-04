@@ -19,7 +19,7 @@ export default async function AppLayout({
   const isAdmin = profile?.role === "owner" || profile?.role === "admin";
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[1800px] overflow-x-hidden">
+    <div className="mx-auto flex min-h-dvh w-full max-w-[1800px] overflow-x-clip">
       <Sidebar name={name} email={email} avatarUrl={avatarUrl} isAdmin={isAdmin} />
       <div className="flex min-w-0 w-full flex-1 flex-col">
         <Topbar name={name} email={email} avatarUrl={avatarUrl} alerts={alerts} isAdmin={isAdmin} />
