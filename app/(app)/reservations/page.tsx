@@ -32,7 +32,11 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
   const params = await searchParams;
   const context = await getAuthContext();
   const isAdmin = context.isAdmin;
-  const dateRange = resolveDateRange(parseDateRangeParams(params));
+  const rawDateRange = parseDateRangeParams(params);
+  const hasExplicitDateRange = Boolean(rawDateRange.from || rawDateRange.to || rawDateRange.preset);
+  const dateRange = hasExplicitDateRange
+    ? resolveDateRange(rawDateRange)
+    : resolveDateRange({ preset: "this_month" });
   const filters = {
     q: one(params.q),
     status: one(params.status),
@@ -49,7 +53,7 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
     isAdmin ? getProfileMap() : Promise.resolve(new Map()),
   ]);
   const statuses = optionLabels(options, OPTION_CATEGORIES.reservationStatus);
-  const hasFilters = Boolean(filters.q || filters.status || filters.overdue || filters.owner || dateRange.from || dateRange.to);
+  const hasFilters = Boolean(filters.q || filters.status || filters.overdue || filters.owner || hasExplicitDateRange);
 
   return (
     <div className="page-container">
@@ -107,7 +111,7 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
                   </TableCell>
                   <TableCell>
                     <Link href={`/prospects/${row.lead_id}`} className="hover:underline">{row.prospect_name}</Link>
-                    <span className="block text-[10px] text-muted-foreground">{row.lead_code}</span>
+                    <Link href={`/prospects/${row.lead_id}`} className="block text-[10px] text-muted-foreground hover:underline">{row.lead_code}</Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(row.owner_id), row.owner_id)}</Badge></TableCell> : null}
                   <TableCell>

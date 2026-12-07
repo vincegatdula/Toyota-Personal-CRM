@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
-import { Save, UserPlus, KeyRound } from "lucide-react";
-import { adminCreateUser, adminSaveTargetForUser, adminSetUserPassword, adminUpdateUser } from "@/app/actions/admin";
-import { initialActionState } from "@/lib/actions-helpers";
+import { KeyRound, RefreshCw, Save, ShieldAlert, Trash2, UserMinus, UserPlus, UserRoundCheck } from "lucide-react";
+import { adminCreateUser, adminDeleteUser, adminGetUserDependencyCounts, adminSaveTargetForUser, adminSetAccountStatus, adminSetUserPassword, adminTransferUserRecords, adminUpdateUser } from "@/app/actions/admin";
+import { initialActionState, type ActionState } from "@/lib/actions-helpers";
 import { MONTH_NAMES } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { AvatarImage } from "@/components/shared/avatar-image";
 import type { Profile } from "@/types/database";
 
-type AdminProfile = Profile & { avatar_signed_url?: string | null };
+type AdminProfile = Profile & { avatar_signed_url?: string | null; account_status?: "active" | "deactivated" | null };
 
 function ActionMessage({ state }: { state: { ok: boolean; error?: string; message?: string } }) {
   if (state.error) return <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{state.error}</p>;
@@ -37,8 +37,20 @@ export function AdminUsersManager({
   const [updateState, updateAction, updatePending] = useActionState(adminUpdateUser, initialActionState);
   const [passwordState, passwordAction, passwordPending] = useActionState(adminSetUserPassword, initialActionState);
   const [targetState, targetAction, targetPending] = useActionState(adminSaveTargetForUser, initialActionState);
+  const [statusState, statusAction, statusPending] = useActionState(adminSetAccountStatus, initialActionState);
+  const [transferState, transferAction, transferPending] = useActionState(adminTransferUserRecords, initialActionState);
+  const [deleteState, deleteAction, deletePending] = useActionState(adminDeleteUser, initialActionState);
+  const [countsState, countsAction, countsPending] = useActionState(adminGetUserDependencyCounts, initialActionState as ActionState & { counts?: Record<string, number> });
   const [selectedId, setSelectedId] = useState(profiles[0]?.id ?? "");
   const selected = useMemo(() => profiles.find((profile) => profile.id === selectedId) ?? profiles[0] ?? null, [profiles, selectedId]);
+  const [confirmDelete, setConfirmDelete] = useState("");
+  const [confirmDeleteFor, setConfirmDeleteFor] = useState<string>("");
+  const effectiveConfirmDelete = confirmDeleteFor === selectedId ? confirmDelete : "";
+  const counts = (countsState as ActionState & { counts?: Record<string, number> } | undefined)?.counts;
+  const totalDeps = counts ? Object.values(counts).reduce((a, b) => a + (Number(b) || 0), 0) : null;
+  const isSelectedOwner = selected?.role === "owner";
+  const isSelf = selected?.id === currentUserId;
+  const isDeactivated = selected?.account_status === "deactivated";
 
   return (
     <div className="space-y-3">
@@ -90,7 +102,10 @@ export function AdminUsersManager({
                   <span className="block truncate text-[12px] font-medium">{profile.full_name || profile.email || profile.id}</span>
                   <span className="block truncate text-[10px] text-muted-foreground">{profile.email || "No email"}</span>
                 </span>
-                <Badge tone={profile.role === "owner" || profile.role === "admin" ? "red" : "neutral"}>{profile.role}</Badge>
+                <span className="flex shrink-0 flex-col items-end gap-1">
+                  <Badge tone={profile.role === "owner" || profile.role === "admin" ? "red" : "neutral"}>{profile.role}</Badge>
+                  {profile.account_status === "deactivated" ? <Badge tone="amber">deactivated</Badge> : null}
+                </span>
               </button>
             ))}
           </CardContent>
@@ -138,9 +153,87 @@ export function AdminUsersManager({
                 <CardContent>
                   <form action={passwordAction} key={`pw-${selected.id}`} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="user_id" value={selected.id} />
-                    <div className="min-w-[240px] flex-1 space-y-1.5"><Label htmlFor="edit_password">New password</Label><Input id="edit_password" name="password" type="password" minLength={8} required /></div>
-                    <Button type="submit" size="sm" variant="outline" pending={passwordPending} pendingText="Updating…"><KeyRound />Update password</Button>
+                    <div className="min-w-[240px] flex-1 space-y-1.5"><Label htmlFor="edit_password">New password</Label><Input id="edit_password" name="password" type="password" minLength={8} required disabled={isSelf || isSelectedOwner} /></div>
+                    <Button type="submit" size="sm" variant="outline" pending={passwordPending} pendingText="Updating…" disabled={isSelf || isSelectedOwner}><KeyRound />Update password</Button>
                     <div className="w-full"><ActionMessage state={passwordState} /></div>
+                    {isSelf ? <p className="text-[11px] text-muted-foreground">Use your own account settings to change your password.</p> : null}
+                  </form>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Account status & record transfer</CardTitle>
+                  <CardDescription>Deactivate to block access while preserving history. Transfer owned records before permanent deletion.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={isDeactivated ? "amber" : "green"}>{isDeactivated ? "Deactivated" : "Active"}</Badge>
+                    {isSelectedOwner ? <Badge tone="red">Owner protected</Badge> : null}
+                    {isSelf ? <Badge tone="neutral">Current account</Badge> : null}
+                  </div>
+                  <form action={statusAction} className="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="user_id" value={selected.id} />
+                    <input type="hidden" name="account_status" value={isDeactivated ? "active" : "deactivated"} />
+                    <Button type="submit" size="sm" variant={isDeactivated ? "outline" : "destructive"} pending={statusPending} pendingText="Saving…" disabled={isSelectedOwner || isSelf}>
+                      {isDeactivated ? <UserRoundCheck /> : <UserMinus />}
+                      {isDeactivated ? "Reactivate account" : "Deactivate account"}
+                    </Button>
+                    <p className="text-[11px] text-muted-foreground">Deactivated users are signed out/blocked and cannot access CRM data.</p>
+                    <div className="w-full"><ActionMessage state={statusState} /></div>
+                  </form>
+
+                  <form action={transferAction} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                    <input type="hidden" name="from_user_id" value={selected.id} />
+                    <div className="space-y-1.5">
+                      <Label htmlFor="transfer_to">Transfer owned records to</Label>
+                      <Select id="transfer_to" name="to_user_id" defaultValue="" className="h-9" disabled={isSelectedOwner}>
+                        <option value="">Select active user</option>
+                        {profiles.filter((p) => p.id !== selected.id && p.account_status !== "deactivated" && p.role !== "owner").map((p) => (
+                          <option key={p.id} value={p.id}>{p.full_name || p.email || p.id}</option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="transfer_note">Transfer note (optional)</Label>
+                      <Input id="transfer_note" name="note" placeholder="Reason / handoff note" disabled={isSelectedOwner} />
+                    </div>
+                    <Button type="submit" size="sm" variant="outline" pending={transferPending} pendingText="Transferring…" disabled={isSelectedOwner}><RefreshCw />Transfer records</Button>
+                    <p className="text-[11px] text-muted-foreground sm:col-span-3">Transfers leads and related CRM records. Historical monthly targets remain with the original owner; audit history is preserved.</p>
+                    <div className="sm:col-span-3"><ActionMessage state={transferState} /></div>
+                  </form>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-destructive" />Delete account permanently</CardTitle>
+                  <CardDescription>Permanent deletion is blocked when related records still exist. This protects customer history and audit references.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <form action={countsAction} className="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="user_id" value={selected.id} />
+                    <Button type="submit" size="sm" variant="outline" pending={countsPending} pendingText="Checking…"><RefreshCw />Check dependencies</Button>
+                    {counts ? <span className="text-[11px] text-muted-foreground">Related records/references: <strong className="text-foreground">{totalDeps}</strong></span> : null}
+                  </form>
+                  {counts ? (
+                    <div className="grid gap-1 rounded-lg border border-border bg-muted/20 p-3 text-[11px] text-muted-foreground sm:grid-cols-2">
+                      {Object.entries(counts).map(([k,v]) => <div key={k} className="flex items-center justify-between gap-2"><span>{k.replaceAll('_',' ')}</span><span className="font-medium text-foreground">{Number(v) || 0}</span></div>)}
+                    </div>
+                  ) : null}
+                  <form action={deleteAction} className="space-y-2">
+                    <input type="hidden" name="user_id" value={selected.id} />
+                    <div className="space-y-1.5">
+                      <Label htmlFor="confirm_delete_email">Type user email to confirm</Label>
+                      <Input id="confirm_delete_email" name="confirm_email" value={effectiveConfirmDelete} onChange={(e) => { setConfirmDeleteFor(selected.id); setConfirmDelete(e.target.value); }} placeholder={selected.email ?? "user@example.com"} disabled={isSelectedOwner || isSelf} />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">If dependencies remain, transfer records or deactivate the account instead. Deleting an account does not delete customer records.</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="submit" size="sm" variant="destructive" pending={deletePending} pendingText="Deleting…" disabled={isSelectedOwner || isSelf || !selected.email || effectiveConfirmDelete.toLowerCase() !== (selected.email || "").toLowerCase()}>
+                        <Trash2 />Delete account permanently
+                      </Button>
+                    </div>
+                    <ActionMessage state={deleteState} />
                   </form>
                 </CardContent>
               </Card>

@@ -143,9 +143,9 @@ export function PipelineBoard({
                       >
                         {lead.prospect_name}
                       </Link>
-                      <span className="shrink-0 text-[9px] text-muted-foreground">
+                      <Link href={`/prospects/${lead.id}`} className="shrink-0 text-[9px] text-muted-foreground hover:underline">
                         {lead.lead_code}
-                      </span>
+                      </Link>
                     </div>
                     <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
                       {lead.preferred_model || "No model"} ·{" "}

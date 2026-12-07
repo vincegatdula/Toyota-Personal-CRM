@@ -18,6 +18,7 @@ function revalidateAdmin() {
   revalidatePath("/releases");
   revalidatePath("/lost-sales");
   revalidatePath("/pipeline");
+  revalidatePath("/user-management");
 }
 
 function redactEmail(email: string) {
@@ -182,7 +183,7 @@ export async function adminUpdateUser(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireCrmAdminContext();
+  const context = await requireCrmAdminContext();
   try {
     const userId = n(formData.get("user_id"));
     if (!userId) throw new Error("User is required.");
@@ -196,9 +197,18 @@ export async function adminUpdateUser(
       throw new Error("Enter a valid email address.");
     }
 
+    const admin = createAdminClient();
+    const { data: target } = await admin.from("profiles").select("id, role, account_status").eq("id", userId).maybeSingle();
+    if (!target) throw new Error("User not found.");
+    if (target.role === "owner") {
+      throw new Error("The owner account cannot be edited through this action.");
+    }
+    if (userId === context.user.id && role !== "admin") {
+      throw new Error("You cannot demote your own account.");
+    }
+
     await assertNotLastAdminDemotion(userId, role);
 
-    const admin = createAdminClient();
     const { error: authError } = await admin.auth.admin.updateUserById(userId, {
       email,
       email_confirm: true,
@@ -231,15 +241,19 @@ export async function adminSetUserPassword(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireCrmAdminContext();
+  const context = await requireCrmAdminContext();
   try {
     const userId = n(formData.get("user_id"));
     const password = n(formData.get("password"));
     if (!userId) throw new Error("User is required.");
+    if (userId === context.user.id) throw new Error("Use your own account settings to change your password.");
     if (!password || password.length < 8) {
       throw new Error("Use a password with at least 8 characters.");
     }
     const admin = createAdminClient();
+    const { data: target } = await admin.from("profiles").select("id, role").eq("id", userId).maybeSingle();
+    if (!target) throw new Error("User not found.");
+    if (target.role === "owner") throw new Error("Owner password cannot be changed here.");
     const { error } = await admin.auth.admin.updateUserById(userId, { password });
     if (error) throw new Error(error.message);
     return { ok: true, message: "Password updated." };
@@ -338,6 +352,235 @@ export async function adminReassignLead(
       ok: true,
       message: changed ? "Lead reassigned successfully." : "Lead is already assigned to that user.",
     };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+async function getDependencyCounts(userId: string) {
+  const admin = createAdminClient();
+  const { data, error } = await (admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: Record<string, number> | null; error: { message: string } | null }> }).rpc(
+    "admin_user_dependency_counts",
+    { p_user_id: userId },
+  );
+  if (!error) return (data ?? {}) as Record<string, number>;
+  // Fallback when migration 0008 not yet applied: direct counts via service role.
+  const tables = [
+    ["leads", "owner_id"],
+    ["lead_activities", "owner_id"],
+    ["financing_applications", "owner_id"],
+    ["reservations", "owner_id"],
+    ["vehicle_releases", "owner_id"],
+    ["lost_sales", "owner_id"],
+    ["monthly_targets", "owner_id"],
+    ["app_settings", "owner_id"],
+    ["import_batches", "owner_id"],
+    ["audit_logs", "owner_id"],
+  ] as const;
+  const counts: Record<string, number> = {};
+  for (const [table, col] of tables) {
+    const res = await admin.from(table).select("id", { count: "exact", head: true }).eq(col, userId);
+    counts[table] = res.count ?? 0;
+  }
+  const changed = await admin.from("audit_logs").select("id", { count: "exact", head: true }).eq("changed_by", userId);
+  counts.audit_logs_changed = changed.count ?? 0;
+  const createdActs = await admin.from("lead_activities").select("id", { count: "exact", head: true }).eq("created_by", userId);
+  counts.created_activities = createdActs.count ?? 0;
+  return counts;
+}
+
+function hasBlockingDependencies(counts: Record<string, number>) {
+  const blockingKeys = [
+    "leads","lead_activities","financing_applications","reservations","vehicle_releases","lost_sales",
+    "monthly_targets","app_settings","import_batches","audit_logs_owned","audit_logs","audit_logs_changed","created_activities",
+  ];
+  return blockingKeys.some((k) => (counts[k] ?? 0) > 0);
+}
+
+export async function adminGetUserDependencyCounts(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState & { counts?: Record<string, number> }> {
+  await requireCrmAdminContext();
+  try {
+    const userId = n(formData.get("user_id"));
+    if (!userId) throw new Error("User is required.");
+    const counts = await getDependencyCounts(userId);
+    return { ok: true, counts };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function adminSetAccountStatus(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const context = await requireCrmAdminContext();
+  try {
+    const userId = n(formData.get("user_id"));
+    const next = n(formData.get("account_status"));
+    if (!userId) throw new Error("User is required.");
+    if (next !== "active" && next !== "deactivated") throw new Error("Invalid account status.");
+    if (userId === context.user.id) throw new Error("You cannot deactivate your own account.");
+    const admin = createAdminClient();
+    const { data: target } = await admin.from("profiles").select("id, role, email").eq("id", userId).maybeSingle();
+    if (!target) throw new Error("User not found.");
+    if (target.role === "owner") throw new Error("The owner account cannot be deactivated.");
+
+    // Prevent admin lockout by deactivating last active admin.
+    if (next === "deactivated" && (target.role === "admin")) {
+      const { count } = await admin
+        .from("profiles")
+        .select("id", { count: "exact", head: true })
+        .in("role", ["owner", "admin"])
+        .neq("id", userId)
+        .or("account_status.eq.active,account_status.is.null");
+      if ((count ?? 0) === 0) throw new Error("Cannot deactivate the last active administrator.");
+    }
+
+    const { error: profileError } = await admin
+      .from("profiles")
+      .update({
+        account_status: next,
+        deactivated_at: next === "deactivated" ? new Date().toISOString() : null,
+        deactivated_by: next === "deactivated" ? context.user.id : null,
+      })
+      .eq("id", userId);
+    if (profileError) throw new Error(profileError.message);
+
+    // Best-effort auth-level enforcement.
+    const banDuration = next === "deactivated" ? "876000h" : "none";
+    await admin.auth.admin.updateUserById(userId, { ban_duration: banDuration }).catch(() => undefined);
+
+    try {
+      await admin.from("audit_logs").insert({
+        owner_id: context.user.id,
+        table_name: "profiles",
+        record_id: userId,
+        record_code: target.email,
+        action: next === "deactivated" ? "deactivate_user" : "reactivate_user",
+        old_data: { account_status: next === "deactivated" ? "active" : "deactivated" },
+        new_data: { account_status: next },
+        changed_by: context.user.id,
+      });
+    } catch { /* audit table may not be available in all envs */ }
+
+    revalidateAdmin();
+    return { ok: true, message: next === "deactivated" ? "User deactivated." : "User reactivated." };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function adminTransferUserRecords(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const context = await requireCrmAdminContext();
+  try {
+    const fromUserId = n(formData.get("from_user_id"));
+    const toUserId = n(formData.get("to_user_id"));
+    const note = n(formData.get("note"));
+    if (!fromUserId || !toUserId) throw new Error("Source and target users are required.");
+    if (fromUserId === toUserId) throw new Error("Choose a different target user.");
+    const admin = createAdminClient();
+    const { data: source } = await admin.from("profiles").select("id, role").eq("id", fromUserId).maybeSingle();
+    if (!source) throw new Error("Source user not found.");
+    if (source.role === "owner") throw new Error("Owner records cannot be transferred by this action.");
+
+    const { error: transferRpcError } = await (admin as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: Record<string, number> | null; error: { message: string } | null }> }).rpc(
+      "admin_transfer_user_records",
+      { p_from_user_id: fromUserId, p_to_user_id: toUserId, p_note: note },
+    );
+    if (transferRpcError) {
+      // Fallback when RPC missing: transfer core CRM tables only.
+      const tables = ["leads","lead_activities","financing_applications","reservations","vehicle_releases","lost_sales","app_settings","import_batches"] as const;
+      for (const table of tables) {
+        const res = await admin.from(table).update({ owner_id: toUserId }).eq("owner_id", fromUserId);
+        if (res.error) throw new Error(`Transfer failed on ${table}: ${res.error.message}`);
+      }
+      try {
+        await admin.from("audit_logs").insert({
+          owner_id: context.user.id,
+          table_name: "profiles",
+          record_id: fromUserId,
+          action: "transfer_user_records_fallback",
+          old_data: { from_user_id: fromUserId },
+          new_data: { to_user_id: toUserId, note },
+          changed_by: context.user.id,
+        });
+      } catch { /* ignore */ }
+      revalidateAdmin();
+      return { ok: true, message: "Owned records transferred. Review monthly targets/audit dependencies before deletion." };
+    }
+
+    revalidateAdmin();
+    return { ok: true, message: "Owned records transferred successfully." };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function adminDeleteUser(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const context = await requireCrmAdminContext();
+  try {
+    const userId = n(formData.get("user_id"));
+    const confirmEmail = n(formData.get("confirm_email"))?.toLowerCase();
+    if (!userId) throw new Error("User is required.");
+    if (userId === context.user.id) throw new Error("You cannot delete your own account.");
+    const admin = createAdminClient();
+    const { data: target } = await admin.from("profiles").select("id, role, email, full_name").eq("id", userId).maybeSingle();
+    if (!target) throw new Error("User not found.");
+    if (target.role === "owner") throw new Error("The owner account cannot be deleted.");
+    if (!target.email) throw new Error("Target account email is missing; deletion blocked.");
+    if (!confirmEmail || confirmEmail !== target.email.toLowerCase()) {
+      throw new Error("Type the target user's email address exactly to confirm deletion.");
+    }
+
+    // Protect last active admin.
+    if (target.role === "admin") {
+      const { count } = await admin
+        .from("profiles")
+        .select("id", { count: "exact", head: true })
+        .in("role", ["owner", "admin"])
+        .neq("id", userId)
+        .or("account_status.eq.active,account_status.is.null");
+      if ((count ?? 0) === 0) throw new Error("Cannot delete the last active administrator.");
+    }
+
+    const counts = await getDependencyCounts(userId);
+    if (hasBlockingDependencies(counts)) {
+      const total = Object.values(counts).reduce((a, b) => a + (Number(b) || 0), 0);
+      throw new Error(
+        `Cannot permanently delete this account because ${total} related record/reference(s) still exist. Transfer owned records and resolve dependencies, or deactivate the account to preserve history.`,
+      );
+    }
+
+    // Record audit before removal where possible (may be blocked if no self-owned row desired; best effort).
+    try {
+      await admin.from("audit_logs").insert({
+        owner_id: context.user.id,
+        table_name: "profiles",
+        record_id: userId,
+        record_code: target.email,
+        action: "delete_user",
+        old_data: { email: target.email, full_name: target.full_name, role: target.role },
+        new_data: { deleted: true },
+        changed_by: context.user.id,
+      });
+    } catch { /* best effort */ }
+
+    // Remove profile row first if no blocking refs; then auth user.
+    await admin.from("profiles").delete().eq("id", userId);
+    const { error } = await admin.auth.admin.deleteUser(userId);
+    if (error) throw new Error(error.message);
+
+    revalidateAdmin();
+    return { ok: true, message: "User account permanently deleted." };
   } catch (error) {
     return actionError(error);
   }

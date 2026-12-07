@@ -53,11 +53,14 @@ export default async function DashboardPage({
   const params = await searchParams;
   const now = currentPeriod();
   const parsedRange = parseDateRangeParams(params as Record<string, string | string[] | undefined>);
-  const resolvedRange = resolveDateRange(parsedRange);
+  const hasExplicitDateRange = Boolean(parsedRange.from || parsedRange.to || parsedRange.preset);
+  const resolvedRange = hasExplicitDateRange
+    ? resolveDateRange(parsedRange)
+    : resolveDateRange({ preset: "this_month" });
 
   let year: number;
   let month: number;
-  if (resolvedRange.from || resolvedRange.to || resolvedRange.preset === "all_time") {
+  if (resolvedRange.preset === "all_time" || resolvedRange.from || resolvedRange.to) {
     const anchor = periodFromDateRange(resolvedRange);
     year = anchor.year;
     month = anchor.month;
@@ -81,9 +84,11 @@ export default async function DashboardPage({
   ];
   const years = Array.from({ length: 4 }, (_, index) => now.year - 1 + index);
 
-  const rangeLabel = resolvedRange.from || resolvedRange.to
-    ? `${effectiveRange.from ?? "…"} to ${effectiveRange.to ?? "…"}`
-    : `${MONTHS[month - 1]} ${year}`;
+  const rangeLabel = resolvedRange.preset === "all_time"
+    ? "All time"
+    : resolvedRange.from || resolvedRange.to
+      ? `${effectiveRange.from ?? "…"} to ${effectiveRange.to ?? "…"}`
+      : `${MONTHS[month - 1]} ${year}`;
 
   const reportsHref = `/reports?year=${year}&month=${month}${resolvedRange.from ? `&from=${resolvedRange.from}` : ""}${resolvedRange.to ? `&to=${resolvedRange.to}` : ""}${resolvedRange.preset ? `&range=${resolvedRange.preset}` : ""}`;
 

@@ -26,11 +26,14 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const params = await searchParams;
   const now = currentPeriod();
   const parsedRange = parseDateRangeParams(params as Record<string, string | string[] | undefined>);
-  const resolvedRange = resolveDateRange(parsedRange);
+  const hasExplicitDateRange = Boolean(parsedRange.from || parsedRange.to || parsedRange.preset);
+  const resolvedRange = hasExplicitDateRange
+    ? resolveDateRange(parsedRange)
+    : resolveDateRange({ preset: "this_month" });
 
   let year: number;
   let month: number;
-  if (resolvedRange.from || resolvedRange.to || resolvedRange.preset === "all_time") {
+  if (resolvedRange.preset === "all_time" || resolvedRange.from || resolvedRange.to) {
     const anchor = periodFromDateRange(resolvedRange);
     year = anchor.year;
     month = anchor.month;
@@ -40,7 +43,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     month = p.month;
   }
   const fallback = dateRangeFromPeriod(year, month);
-  const effectiveRange = resolvedRange.from || resolvedRange.to ? { ...resolvedRange, from: resolvedRange.from ?? fallback.from, to: resolvedRange.to ?? fallback.to } : fallback;
+  const effectiveRange = resolvedRange.from || resolvedRange.to
+    ? { ...resolvedRange, from: resolvedRange.from ?? fallback.from, to: resolvedRange.to ?? fallback.to }
+    : fallback;
   const data = await getDashboardData(year, month, effectiveRange);
 
   const qs = new URLSearchParams();
@@ -51,13 +56,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   if (resolvedRange.preset) qs.set("range", resolvedRange.preset);
   const exportHref = (type: string, format: "csv" | "xlsx") => `/api/export?type=${type}&format=${format}&${qs.toString()}`;
 
-  const rangeLabel = resolvedRange.from || resolvedRange.to ? `${effectiveRange.from} to ${effectiveRange.to}` : `${MONTH_NAMES[month - 1]} ${year}`;
+  const rangeLabel = resolvedRange.preset === "all_time"
+    ? "All time"
+    : resolvedRange.from || resolvedRange.to
+      ? `${effectiveRange.from} to ${effectiveRange.to}`
+      : `${MONTH_NAMES[month - 1]} ${year}`;
 
   return (
     <div className="page-container">
       <PageHeader
         eyebrow="Analytics"
-        title={`${MONTH_NAMES[month - 1]} ${year} report`}
+        title={resolvedRange.preset === "all_time" ? "All-time report" : `${MONTH_NAMES[month - 1]} ${year} report`}
         description={`Monthly performance, lead-source mix, loss reasons, and release breakdown. Range: ${rangeLabel}.`}
         actions={
           <div className="flex gap-2">

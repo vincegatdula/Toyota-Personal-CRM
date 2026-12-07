@@ -25,12 +25,14 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
 export const getAuthContext = cache(async (): Promise<AuthContext> => {
   const { supabase, user } = await getSession();
   const profile = user ? await getProfile() : null;
-  return { supabase, user, profile, isAdmin: isCrmAdmin(profile?.role) };
+  const active = profile?.account_status !== "deactivated";
+  return { supabase, user, profile, isAdmin: isCrmAdmin(profile?.role) && active, isActive: active };
 });
 
 export async function requireUser() {
   const context = await getAuthContext();
   if (!context.user) redirect("/login");
+  if (!context.isActive) redirect("/login?error=deactivated");
   return context as AuthContext & { user: NonNullable<AuthContext["user"]> };
 }
 
@@ -39,17 +41,20 @@ export interface AuthContext {
   user: Awaited<ReturnType<typeof getSession>>["user"];
   profile: Profile | null;
   isAdmin: boolean;
+  isActive: boolean;
 }
 
 export async function requireAuthContext() {
   const context = await getAuthContext();
   if (!context.user) redirect("/login");
+  if (!context.isActive) redirect("/login?error=deactivated");
   return { ...context, user: context.user };
 }
 
 export async function requireCrmAdminContext() {
   const context = await getAuthContext();
   if (!context.user) redirect("/login");
+  if (!context.isActive) redirect("/login?error=deactivated");
   if (!context.isAdmin) {
     throw new Error("Only CRM administrators can perform this action.");
   }
@@ -63,6 +68,7 @@ export function isCrmAdmin(role: CrmRole | null | undefined) {
 export async function requireCrmAdmin() {
   const context = await getAuthContext();
   if (!context.user) throw new Error("You must be signed in.");
+  if (!context.isActive) throw new Error("This account is deactivated.");
   if (!context.isAdmin) {
     throw new Error("Only CRM owners or admins can manage vehicle models.");
   }

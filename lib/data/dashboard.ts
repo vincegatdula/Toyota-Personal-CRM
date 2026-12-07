@@ -201,14 +201,14 @@ export async function getDashboardData(
   const trendMonth = trendEnd.month;
   const selectedPeriod = dateRangeFromPeriod(year, month);
   const selectedRange = range?.from || range?.to
-    ? { from: range.from ?? selectedPeriod.from, to: range.to ?? selectedPeriod.to }
+    ? { from: range.from, to: range.to }
     : selectedPeriod;
   const chartStartDate = new Date(trendYear, trendMonth - 1 - 5, 1);
   const chartEndDate = new Date(trendYear, trendMonth, 0);
   const chartStart = toISODate(chartStartDate);
   const chartEnd = toISODate(chartEndDate);
-  const kpiStart = selectedRange.from ?? chartStart;
-  const kpiEnd = selectedRange.to ?? chartEnd;
+  const kpiStart = selectedRange.from;
+  const kpiEnd = selectedRange.to;
 
   const leadsSelect = "id, lead_code, prospect_name, lead_source, preferred_model, pipeline_status, date_created, is_archived";
   const releaseSelect = "id, release_code, lead_id, release_date, model_released, units_released, transaction, bank, created_at";
@@ -221,12 +221,15 @@ export async function getDashboardData(
       (() => {
         let q = supabase.from("leads").select("id, date_created");
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.gte("date_created", chartStart).lte("date_created", chartEnd);
+        q = q.gte("date_created", chartStart).lte("date_created", chartEnd);
+        return q;
       })(),
       (() => {
         let q = supabase.from("leads").select(leadsSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.gte("date_created", kpiStart).lte("date_created", kpiEnd).order("date_created", { ascending: true });
+        if (kpiStart) q = q.gte("date_created", kpiStart);
+        if (kpiEnd) q = q.lte("date_created", kpiEnd);
+        return q.order("date_created", { ascending: true });
       })(),
       (() => {
         let q = supabase.from("vehicle_releases").select("release_date, units_released");
@@ -236,22 +239,33 @@ export async function getDashboardData(
       (() => {
         let q = supabase.from("vehicle_releases").select(releaseSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.gte("release_date", kpiStart).lte("release_date", kpiEnd).order("release_date", { ascending: false });
+        if (kpiStart) q = q.gte("release_date", kpiStart);
+        if (kpiEnd) q = q.lte("release_date", kpiEnd);
+        return q.order("release_date", { ascending: false });
       })(),
       (() => {
         let q = supabase.from("financing_applications").select(financingSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.or(`and(date_submitted.gte.${kpiStart},date_submitted.lte.${kpiEnd}),and(date_approval.gte.${kpiStart},date_approval.lte.${kpiEnd})`);
+        if (kpiStart || kpiEnd) {
+          const start = kpiStart ?? "0001-01-01";
+          const end = kpiEnd ?? "9999-12-31";
+          q = q.or(`and(date_submitted.gte.${start},date_submitted.lte.${end}),and(date_approval.gte.${start},date_approval.lte.${end})`);
+        }
+        return q;
       })(),
       (() => {
         let q = supabase.from("lost_sales").select(lostSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.gte("date_marked_lost", kpiStart).lte("date_marked_lost", kpiEnd).order("date_marked_lost", { ascending: false });
+        if (kpiStart) q = q.gte("date_marked_lost", kpiStart);
+        if (kpiEnd) q = q.lte("date_marked_lost", kpiEnd);
+        return q.order("date_marked_lost", { ascending: false });
       })(),
       (() => {
         let q = supabase.from("reservations").select(reservationSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.gte("reservation_date", kpiStart).lte("reservation_date", kpiEnd);
+        if (kpiStart) q = q.gte("reservation_date", kpiStart);
+        if (kpiEnd) q = q.lte("reservation_date", kpiEnd);
+        return q;
       })(),
       (() => {
         let q = supabase.from("leads").select("pipeline_status, is_archived");
@@ -261,12 +275,16 @@ export async function getDashboardData(
       (() => {
         let q = supabase.from("financing_applications").select(financingSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.gte("date_submitted", kpiStart).lte("date_submitted", kpiEnd).order("date_submitted", { ascending: false, nullsFirst: false }).limit(5);
+        if (kpiStart) q = q.gte("date_submitted", kpiStart);
+        if (kpiEnd) q = q.lte("date_submitted", kpiEnd);
+        return q.order("date_submitted", { ascending: false, nullsFirst: false }).limit(5);
       })(),
       (() => {
         let q = supabase.from("lost_sales").select(lostSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        return q.gte("date_marked_lost", kpiStart).lte("date_marked_lost", kpiEnd).order("date_marked_lost", { ascending: false }).limit(5);
+        if (kpiStart) q = q.gte("date_marked_lost", kpiStart);
+        if (kpiEnd) q = q.lte("date_marked_lost", kpiEnd);
+        return q.order("date_marked_lost", { ascending: false }).limit(5);
       })(),
     ]);
 

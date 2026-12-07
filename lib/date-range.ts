@@ -91,6 +91,7 @@ export function dateRangeFromPeriod(year: number, month: number): { from: string
 export function periodFromDateRange(range: DateRange): { year: number; month: number } {
   const now = currentPeriod();
   const resolved = resolveDateRange(range);
+  if (resolved.preset === "all_time") return now;
   const anchor = resolved.to || resolved.from || `${now.year}-${String(now.month).padStart(2, "0")}-01`;
   const date = parseISO(anchor);
   if (Number.isNaN(date.getTime())) return now;

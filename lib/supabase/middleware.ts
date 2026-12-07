@@ -53,6 +53,25 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  if (user) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("account_status")
+      .eq("id", user.id)
+      .maybeSingle();
+    // If account_status column is not yet migrated, treat as active.
+    const deactivated = (profile as { account_status?: string } | null)?.account_status === "deactivated";
+    if (deactivated) {
+      await supabase.auth.signOut();
+      if (!isPublic) {
+        const url = request.nextUrl.clone();
+        url.pathname = "/login";
+        url.searchParams.set("error", "deactivated");
+        return NextResponse.redirect(url);
+      }
+    }
+  }
+
   if (user && request.nextUrl.pathname === "/login") {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";

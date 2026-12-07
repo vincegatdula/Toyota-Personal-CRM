@@ -63,7 +63,7 @@ export default async function LoginPage({
 
         {params.error ? (
           <p className="mb-4 w-full max-w-sm rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
-            {params.error}
+            {params.error === "deactivated" ? "This account has been deactivated. Contact an administrator." : params.error}
           </p>
         ) : null}
 

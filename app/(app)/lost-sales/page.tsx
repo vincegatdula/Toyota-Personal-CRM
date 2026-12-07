@@ -33,7 +33,11 @@ export default async function LostSalesPage({ searchParams }: { searchParams: Pr
   const params = await searchParams;
   const context = await getAuthContext();
   const isAdmin = context.isAdmin;
-  const dateRange = resolveDateRange(parseDateRangeParams(params));
+  const rawDateRange = parseDateRangeParams(params);
+  const hasExplicitDateRange = Boolean(rawDateRange.from || rawDateRange.to || rawDateRange.preset);
+  const dateRange = hasExplicitDateRange
+    ? resolveDateRange(rawDateRange)
+    : resolveDateRange({ preset: "this_month" });
   const filters = {
     q: one(params.q),
     reason: one(params.reason),
@@ -50,7 +54,7 @@ export default async function LostSalesPage({ searchParams }: { searchParams: Pr
     isAdmin ? getProfileMap() : Promise.resolve(new Map()),
   ]);
   const reasons = optionLabels(options, OPTION_CATEGORIES.lostSaleReason);
-  const hasFilters = Boolean(filters.q || filters.reason || filters.recovery || dateRange.from || dateRange.to || filters.owner);
+  const hasFilters = Boolean(filters.q || filters.reason || filters.recovery || hasExplicitDateRange || filters.owner);
   const recoverableCount = result.rows.filter((row) => row.recoverable && row.recovery_status === "open").length;
 
   return (
@@ -113,7 +117,7 @@ export default async function LostSalesPage({ searchParams }: { searchParams: Pr
                   </TableCell>
                   <TableCell>
                     <Link href={`/prospects/${row.lead_id}`} className="hover:underline">{row.prospect_name}</Link>
-                    <span className="block text-[10px] text-muted-foreground">{row.lead_code}</span>
+                    <Link href={`/prospects/${row.lead_id}`} className="block text-[10px] text-muted-foreground hover:underline">{row.lead_code}</Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(row.owner_id), row.owner_id)}</Badge></TableCell> : null}
                   <TableCell className="max-w-[240px] truncate">

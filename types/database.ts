@@ -16,6 +16,9 @@ export interface Profile {
   role: CrmRole;
   title: string | null;
   status: string | null;
+  account_status?: "active" | "deactivated";
+  deactivated_at?: string | null;
+  deactivated_by?: string | null;
   avatar_url: string | null;
   created_at: string;
   updated_at: string;

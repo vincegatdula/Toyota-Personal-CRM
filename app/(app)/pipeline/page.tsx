@@ -20,7 +20,11 @@ type Params = Record<string, string | string[] | undefined>;
 
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const dateRange = resolveDateRange(parseDateRangeParams(params));
+  const rawDateRange = parseDateRangeParams(params);
+  const hasExplicitDateRange = Boolean(rawDateRange.from || rawDateRange.to || rawDateRange.preset);
+  const dateRange = hasExplicitDateRange
+    ? resolveDateRange(rawDateRange)
+    : resolveDateRange({ preset: "this_month" });
   const [leads, options] = await Promise.all([
     getPipelineLeads(dateRange),
     getOptions(),

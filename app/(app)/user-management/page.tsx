@@ -29,6 +29,7 @@ export default async function UserManagementPage() {
     (await listProfilesForAdmin()).map(async (row) => ({
       ...row,
       avatar_signed_url: await createAvatarSignedUrl(row.avatar_url, row.id),
+      account_status: (row as Profile & { account_status?: 'active' | 'deactivated' }).account_status ?? "active",
     })),
   );
 

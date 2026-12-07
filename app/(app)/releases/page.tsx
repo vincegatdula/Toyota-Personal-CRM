@@ -30,7 +30,11 @@ export default async function ReleasesPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const context = await getAuthContext();
   const isAdmin = context.isAdmin;
-  const dateRange = resolveDateRange(parseDateRangeParams(params));
+  const rawDateRange = parseDateRangeParams(params);
+  const hasExplicitDateRange = Boolean(rawDateRange.from || rawDateRange.to || rawDateRange.preset);
+  const dateRange = hasExplicitDateRange
+    ? resolveDateRange(rawDateRange)
+    : resolveDateRange({ preset: "this_month" });
   const filters = {
     q: one(params.q),
     transaction: one(params.transaction),
@@ -48,7 +52,7 @@ export default async function ReleasesPage({ searchParams }: { searchParams: Pro
   ]);
   const transactions = optionLabels(options, OPTION_CATEGORIES.transactionType);
   const banks = optionLabels(options, OPTION_CATEGORIES.financingBank);
-  const hasFilters = Boolean(filters.q || filters.transaction || filters.bank || dateRange.from || dateRange.to || filters.owner);
+  const hasFilters = Boolean(filters.q || filters.transaction || filters.bank || hasExplicitDateRange || filters.owner);
 
   return (
     <div className="page-container">
@@ -107,7 +111,7 @@ export default async function ReleasesPage({ searchParams }: { searchParams: Pro
                   </TableCell>
                   <TableCell>
                     <Link href={`/prospects/${row.lead_id}`} className="hover:underline">{row.prospect_name}</Link>
-                    <span className="block text-[10px] text-muted-foreground">{row.lead_code}</span>
+                    <Link href={`/prospects/${row.lead_id}`} className="block text-[10px] text-muted-foreground hover:underline">{row.lead_code}</Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(row.owner_id), row.owner_id)}</Badge></TableCell> : null}
                   <TableCell className="max-w-[240px] truncate">{row.model_released || "—"}</TableCell>
