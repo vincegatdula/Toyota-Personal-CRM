@@ -39,8 +39,9 @@ export default async function SettingsPage({
     redirect("/user-management");
   }
 
-  const resolvedTab = resolveSettingsTab(params.tab);
-  if (!params.tab || resolvedTab !== params.tab) {
+  const requestedTab = params.tab === "costing-reference" ? "costing-data" : params.tab;
+  const resolvedTab = resolveSettingsTab(requestedTab, isAdmin);
+  if (!params.tab || requestedTab !== params.tab || resolvedTab !== requestedTab) {
     redirect(`/settings?tab=${resolvedTab}`);
   }
 

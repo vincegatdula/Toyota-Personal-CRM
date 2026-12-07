@@ -11,6 +11,7 @@ import {
   UserRound,
   Car,
   ArrowRight,
+  Calculator,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import { ProfileForm } from "@/components/settings/profile-form";
 import { ListsManager } from "@/components/settings/lists-manager";
 import { ModelsManager } from "@/components/settings/models-manager";
 import { TargetsManager } from "@/components/settings/targets-manager";
+import { ReferenceDataAdmin } from "@/components/costing/reference-data-admin";
 import { resolveSettingsTab } from "@/lib/settings-tabs";
 import type { OptionMap } from "@/lib/data/options";
 import type {
@@ -58,13 +60,13 @@ export function SettingsTabs({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const activeTab = resolveSettingsTab(searchParams.get("tab"));
+  const activeTab = resolveSettingsTab(searchParams.get("tab"), canManageModels);
 
   return (
     <Tabs
       value={activeTab}
       onValueChange={(value) => {
-        const nextTab = resolveSettingsTab(value);
+        const nextTab = resolveSettingsTab(value, canManageModels);
         const params = new URLSearchParams(searchParams.toString());
         params.set("tab", nextTab);
         router.replace(`${pathname}?${params.toString()}`, { scroll: false });
@@ -87,6 +89,11 @@ export function SettingsTabs({
         <TabsTrigger value="data">
           <Database className="mr-1 h-3.5 w-3.5" /> Data
         </TabsTrigger>
+        {canManageModels ? (
+          <TabsTrigger value="costing-data">
+            <Calculator className="mr-1 h-3.5 w-3.5" /> Costing Data
+          </TabsTrigger>
+        ) : null}
       </TabsList>
 
       <TabsContent value="profile">
@@ -176,7 +183,7 @@ export function SettingsTabs({
               </Button>
               {canManageModels ? (
                 <Button asChild size="sm" variant="outline">
-                  <Link href="/settings/costing-reference">Costing reference data <ArrowRight /></Link>
+                  <Link href="/settings?tab=costing-data">Costing reference data <ArrowRight /></Link>
                 </Button>
               ) : null}
             </CardContent>
@@ -228,6 +235,12 @@ export function SettingsTabs({
           </Card>
         </div>
       </TabsContent>
+
+      {canManageModels ? (
+        <TabsContent value="costing-data">
+          <ReferenceDataAdmin />
+        </TabsContent>
+      ) : null}
     </Tabs>
   );
 }

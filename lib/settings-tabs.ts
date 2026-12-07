@@ -1,10 +1,13 @@
-export const SETTINGS_TAB_VALUES = ["profile", "lists", "models", "targets", "data"] as const;
+export const SETTINGS_TAB_VALUES = ["profile", "lists", "models", "targets", "data", "costing-data"] as const;
 
 export type SettingsTab = (typeof SETTINGS_TAB_VALUES)[number];
 
-export function resolveSettingsTab(tab: string | null | undefined): SettingsTab {
+export function resolveSettingsTab(tab: string | null | undefined, isAdmin = false): SettingsTab {
+  if (tab === "costing-reference") return isAdmin ? "costing-data" : "profile";
   if (tab && (SETTINGS_TAB_VALUES as readonly string[]).includes(tab)) {
-    return tab as SettingsTab;
+    const resolved = tab as SettingsTab;
+    if (resolved === "costing-data" && !isAdmin) return "profile";
+    return resolved;
   }
   return "profile";
 }
