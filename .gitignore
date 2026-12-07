@@ -31,3 +31,6 @@ next-env.d.ts
 *.backup
 *.bak
 *.sql.gz
+
+# local reference files (confidential)
+references/

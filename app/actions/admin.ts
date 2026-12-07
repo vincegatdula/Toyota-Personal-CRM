@@ -435,6 +435,8 @@ async function getDependencyCounts(userId: string) {
     ["app_settings", "owner_id"],
     ["import_batches", "owner_id"],
     ["audit_logs", "owner_id"],
+    ["costings", "owner_id"],
+    ["quotations", "owner_id"],
   ] as const;
   const counts: Record<string, number> = {};
   for (const [table, col] of tables) {
@@ -451,7 +453,7 @@ async function getDependencyCounts(userId: string) {
 function hasBlockingDependencies(counts: Record<string, number>) {
   const blockingKeys = [
     "leads","lead_activities","financing_applications","reservations","vehicle_releases","lost_sales",
-    "monthly_targets","app_settings","import_batches","audit_logs_owned","audit_logs","audit_logs_changed","created_activities",
+    "monthly_targets","app_settings","import_batches","audit_logs_owned","audit_logs","audit_logs_changed","created_activities","costings","quotations",
   ];
   return blockingKeys.some((k) => (counts[k] ?? 0) > 0);
 }
@@ -554,10 +556,14 @@ export async function adminTransferUserRecords(
     );
     if (transferRpcError) {
       // Fallback when RPC missing: transfer core CRM tables only.
-      const tables = ["leads","lead_activities","financing_applications","reservations","vehicle_releases","lost_sales","app_settings","import_batches"] as const;
+      const tables = ["leads","lead_activities","financing_applications","reservations","vehicle_releases","lost_sales","app_settings","import_batches","costings","quotations"] as const;
       for (const table of tables) {
-        const res = await admin.from(table).update({ owner_id: toUserId }).eq("owner_id", fromUserId);
-        if (res.error) throw new Error(`Transfer failed on ${table}: ${res.error.message}`);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const res = await (admin as unknown as { from: (t: string) => any }).from(table).update({ owner_id: toUserId }).eq("owner_id", fromUserId);
+        if (res.error) {
+          if ((res.error.message || "").toLowerCase().includes("does not exist")) continue;
+          throw new Error(`Transfer failed on ${table}: ${res.error.message}`);
+        }
       }
       try {
         await admin.from("audit_logs").insert({
@@ -574,6 +580,11 @@ export async function adminTransferUserRecords(
       return { ok: true, message: "Owned records transferred. Review monthly targets/audit dependencies before deletion." };
     }
 
+    // Best-effort for new tables when RPC predates migration update.
+    for (const table of ["costings", "quotations"] as const) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      try { await (admin as unknown as { from: (t: string) => any }).from(table).update({ owner_id: toUserId }).eq("owner_id", fromUserId); } catch { /* ignore */ }
+    }
     revalidateAdmin();
     return { ok: true, message: "Owned records transferred successfully." };
   } catch (error) {

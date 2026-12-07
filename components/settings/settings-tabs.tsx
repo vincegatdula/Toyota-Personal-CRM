@@ -174,6 +174,11 @@ export function SettingsTabs({
                   <Download /> Summary (csv)
                 </a>
               </Button>
+              {canManageModels ? (
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/settings/costing-reference">Costing reference data <ArrowRight /></Link>
+                </Button>
+              ) : null}
             </CardContent>
           </Card>
 

@@ -45,6 +45,11 @@ export const NAV_ITEMS = [
   { href: "/settings", label: "Settings", icon: "Settings" },
 ] as const;
 
+export const SALES_TOOLS_NAV_ITEMS = [
+  { href: "/costing", label: "Costing Calculator", icon: "Calculator" },
+  { href: "/quotations", label: "Quotation Generator", icon: "FileText" },
+] as const;
+
 export const PIPELINE_STATUS_FALLBACK = [
   "New Prospect",
   "Contacted",

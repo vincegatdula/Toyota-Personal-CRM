@@ -1,0 +1,425 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { computeCosting, getDynamicIncomeBaseline } from "@/lib/costing/engine";
+import type { CostingInputs } from "@/lib/costing/types";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+
+type LeadPick = { id: string; lead_code: string; prospect_name: string; preferred_model: string | null };
+
+type RefData = { version: any; vehicles: any[]; bankRates: any[]; insurance: any[]; cifs: any[]; rebates: any[] };
+
+const peso = (n: number) => n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
+const n = (v: string) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+
+export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpName }: { leads: LeadPick[]; defaultLeadId?: string; defaultCostingId?: string; mpName: string; mpEmail: string; mpPhone: string }) {
+  const [refs, setRefs] = useState<RefData | null>(null);
+  const [refErr, setRefErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string>("");
+  const [savedCode, setSavedCode] = useState<string>("");
+  const [history, setHistory] = useState<any[]>([]);
+  const [refSnapshot, setRefSnapshot] = useState<Record<string, unknown> | null>(null);
+  const [overrideConfirmed, setOverrideConfirmed] = useState(false);
+  const [overrideAckKey, setOverrideAckKey] = useState("");
+
+  const [leadId, setLeadId] = useState(defaultLeadId ?? "");
+  const [customerName, setCustomerName] = useState("");
+  const [groupName, setGroupName] = useState("");
+  const [costingDate, setCostingDate] = useState(new Date().toISOString().slice(0,10));
+  const [vehicleQuery, setVehicleQuery] = useState("");
+  const [selectedVehicleKey, setSelectedVehicleKey] = useState("");
+  const [mode, setMode] = useState<"automatic" | "manual">("automatic");
+  const [target, setTarget] = useState<"0.0126" | "0.01">("0.0126");
+  const [group, setGroup] = useState<"1" | "2">("1");
+  const [vehicleName, setVehicleName] = useState("");
+  const [srp, setSrp] = useState("0");
+  const [dealerPrice, setDealerPrice] = useState("0");
+  const [dp, setDp] = useState("20");
+  const [term, setTerm] = useState("60");
+  const [bankName, setBankName] = useState("");
+  const [aor, setAor] = useState("0");
+  const [diSi, setDiSi] = useState("0");
+  const [si, setSi] = useState("3");
+  const [dealerDiscount, setDealerDiscount] = useState("0");
+  const [additionalDiscount, setAdditionalDiscount] = useState("0");
+  const [additionalRebate, setAdditionalRebate] = useState("0");
+  const [cif, setCif] = useState("0");
+  const [tmpRebate, setTmpRebate] = useState("0");
+  const [toyotaInsureSubsidy, setToyotaInsureSubsidy] = useState("0");
+  const [lto, setLto] = useState("0");
+  const [insurance, setInsurance] = useState("0");
+  const [dealerInsExpense, setDealerInsExpense] = useState("0");
+  const [tint, setTint] = useState("0");
+  const [fws, setFws] = useState("0");
+  const [seatCover, setSeatCover] = useState("0");
+  const [ewd, setEwd] = useState("0");
+  const [doaf, setDoaf] = useState("0");
+  const [ew, setEw] = useState("0");
+  const [pdi, setPdi] = useState("0");
+  const [commission, setCommission] = useState("1000");
+  const [cmf, setCmf] = useState("0");
+  const [paidAccessories, setPaidAccessories] = useState("0");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    fetch("/api/costing/reference").then(r=>r.json()).then((d)=>{ if(d.error) setRefErr(d.error); else setRefs(d); }).catch((e)=>setRefErr(String(e)));
+  }, []);
+  useEffect(() => { if (defaultCostingId) { void loadCosting(defaultCostingId); } 
+  }, [defaultCostingId]);
+  useEffect(() => {
+    const url = leadId ? `/api/costing/save?leadId=${encodeURIComponent(leadId)}` : `/api/costing/save`;
+    fetch(url).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setHistory(d.rows); }).catch(()=>{});
+  }, [leadId, savedId]);
+
+  const vehicles = useMemo(() => refs?.vehicles ?? [], [refs]);
+  const filteredVehicles = useMemo(() => {
+    const q = vehicleQuery.trim().toLowerCase();
+    const list = vehicles;
+    if (!q) return list.slice(0, 200);
+    return list.filter((v:any) => `${v.model_name} ${v.variant||""} ${v.lot_code||""}`.toLowerCase().includes(q)).slice(0, 200);
+  }, [vehicles, vehicleQuery]);
+
+  function applyVehicle(v: any) {
+    setSelectedVehicleKey(v.id);
+    const name = v.variant || v.model_name;
+    const lot = String(v.lot_code || "").toLowerCase();
+    const vname = String(v.variant || v.model_name || "").toLowerCase();
+    const ins = (refs?.insurance||[]).find((r:any)=> (lot && String(r.lot_code||"").toLowerCase()===lot) || String(r.model_name||"").toLowerCase()===vname);
+    const reb = (refs?.rebates||[]).find((r:any)=> (lot && String(r.lot_code||"").toLowerCase()===lot) || String(r.model_name||"").toLowerCase()===vname);
+    const cf = (refs?.cifs||[]).find((r:any)=> (lot && String(r.lot_code||"").toLowerCase()===lot) || String(r.model_name||"").toLowerCase()===vname);
+    const snap: Record<string, unknown> = {
+      vehicleName: name,
+      srp: v.srp ?? null,
+      dealerPrice: v.dealer_price ?? null,
+      lto: v.lto ?? null,
+      tint: v.tint ?? null,
+      seatCover: v.seat_cover ?? null,
+      extendedWarranty: v.extended_warranty ?? null,
+      modelGroup: v.model_group ?? null,
+      dealerInsuranceExpense: ins?.insurance_cost ?? null,
+      toyotaInsureSubsidy: ins?.subsidy ?? null,
+      tmpRebate: reb ? (reb.metadata?.tmp_rebate ?? reb.rebate_amount ?? null) : null,
+      cmyCashPromo: cf ? (cf.is_no_incentive ? 0 : (cf.amount ?? null)) : null,
+    };
+    setRefSnapshot(snap);
+    setOverrideConfirmed(false);
+    setOverrideAckKey("");
+    setVehicleName(name);
+    setSrp(String(v.srp ?? 0));
+    setDealerPrice(String(v.dealer_price ?? 0));
+    setLto(String(v.lto ?? 0));
+    setTint(String(v.tint ?? 0));
+    setSeatCover(String(v.seat_cover ?? 0));
+    setEw(String(v.extended_warranty ?? 0));
+    if (v.model_group === 1 || v.model_group === 2) setGroup(String(v.model_group) as "1"|"2");
+    if (ins) { setDealerInsExpense(String(ins.insurance_cost ?? 0)); setToyotaInsureSubsidy(String(ins.subsidy ?? 0)); }
+    if (reb) { const meta = reb.metadata || {}; setTmpRebate(String(meta.tmp_rebate ?? reb.rebate_amount ?? 0)); }
+    if (cf) { setCif(cf.is_no_incentive ? "0" : String(cf.amount ?? 0)); }
+  }
+
+  const bankNames = useMemo(() => Array.from(new Set((refs?.bankRates||[]).map((r:any)=>String(r.bank_name)))).sort(), [refs]);
+  const availableTerms = useMemo(() => (refs?.bankRates||[]).filter((r:any)=>r.bank_name===bankName).sort((a:any,b:any)=>a.term_months-b.term_months), [refs, bankName]);
+  const [aorMissing, setAorMissing] = useState(false);
+  const [diSiMissing, setDiSiMissing] = useState(false);
+
+  function applyBankTerm(bank: string, termMonths: number) {
+    setBankName(bank); setTerm(String(termMonths));
+    const row = (refs?.bankRates||[]).find((r:any)=>r.bank_name===bank && Number(r.term_months)===Number(termMonths));
+    if (row) {
+      const aorIsMissing = row.aor_percent == null;
+      const diIsMissing = row.total_di_si_percent == null;
+      setAorMissing(aorIsMissing);
+      setDiSiMissing(diIsMissing);
+      setAor(aorIsMissing ? "" : String((Number(row.aor_percent) * 100).toFixed(4)).replace(/\.?0+$/,''));
+      setDiSi(diIsMissing ? "" : String((Number(row.total_di_si_percent) * 100).toFixed(4)).replace(/\.?0+$/,''));
+      setRefSnapshot((prev)=>({ ...(prev||{}), bankName: bank, termMonths, aorPercent: row.aor_percent, totalDiSiPercent: row.total_di_si_percent, aorMissing: aorIsMissing, totalDiSiMissing: diIsMissing }));
+    }
+  }
+
+  const selectedLead = leads.find((l) => l.id === leadId);
+
+  const input: CostingInputs & { customerName?: string; bankName?: string } = useMemo(() => ({
+    vehicleName,
+    modelGroup: Number(group) as 1 | 2,
+    srp: n(srp), dealerPrice: n(dealerPrice),
+    downPaymentPercent: n(dp) / 100,
+    termMonths: n(term),
+    aorPercent: n(aor) / 100,
+    totalDiSiPercent: n(diSi) / 100,
+    aorMissing: aorMissing || aor.trim()==='',
+    totalDiSiMissing: diSiMissing || diSi.trim()==='',
+    siPercent: n(si) / 100,
+    commission: n(commission),
+    dealerObligatedDiscount: n(dealerDiscount),
+    additionalRebate: n(additionalRebate),
+    additionalDiscount: n(additionalDiscount),
+    cmyCashPromo: n(cif),
+    tmpRebate: n(tmpRebate),
+    toyotaInsureSubsidy: n(toyotaInsureSubsidy),
+    lto: n(lto), insurance: n(insurance),
+    tint: n(tint), fullWindshield: n(fws), seatCover: n(seatCover),
+    ewd: n(ewd), doorHandleFreebies: 0, pdiGasPms: n(pdi),
+    businessTax: 0, costOfMoney: 0,
+    doaFee: n(doaf), extendedWarranty: n(ew), netCmf: n(cmf),
+    dealerInsuranceExpense: n(dealerInsExpense),
+    paidAccessories: n(paidAccessories),
+    mode,
+    targetUnitIncomePercent: Number(target) as 0.01 | 0.0126,
+    customerName,
+    bankName,
+  }), [vehicleName,group,srp,dealerPrice,dp,term,aor,diSi,aorMissing,diSiMissing,si,commission,dealerDiscount,additionalRebate,additionalDiscount,cif,tmpRebate,toyotaInsureSubsidy,lto,insurance,tint,fws,seatCover,ewd,doaf,ew,pdi,cmf,dealerInsExpense,paidAccessories,mode,target,customerName,bankName]);
+
+  const result = useMemo(() => computeCosting(input), [input]);
+  const baseline = getDynamicIncomeBaseline(input.modelGroup, input.siPercent);
+  const selectedBankRate = (refs?.bankRates||[]).find((r:any)=>r.bank_name===bankName && Number(r.term_months)===Number(term));
+  const srpNum = n(srp); const dealerPriceNum = n(dealerPrice);
+  const missingRequiredReference = srpNum <= 0 || dealerPriceNum <= 0 || !group || !term || aor.trim()==='' || diSi.trim()==='' || (selectedBankRate ? (!selectedBankRate.is_available) : false);
+  const ambiguousReferenceWarnings = [
+    ...(srpNum <= 0 ? ['SRP is missing.'] : []),
+    ...(dealerPriceNum <= 0 ? ['Dealer price is missing.'] : []),
+    ...(!selectedVehicleKey && !vehicleName ? ['No vehicle reference selected.'] : []),
+    ...(selectedVehicleKey && (group !== '1' && group !== '2') ? ['Model group is ambiguous.'] : []),
+    ...(selectedBankRate && !selectedBankRate.is_available ? [`Selected bank term is unavailable (missing: ${(selectedBankRate.missing_fields||[]).join(', ') || 'required rate'}).`] : []),
+    ...((aor.trim()==='' || diSi.trim()==='') ? ['AOR/DI+SI rate missing for selected term.'] : []),
+  ];
+
+  const overrides = useMemo(() => {
+    if (!refSnapshot) return {} as Record<string,{from:unknown;to:unknown}>;
+    const current: Record<string, unknown> = {
+      vehicleName, srp: n(srp), dealerPrice: n(dealerPrice), lto: n(lto), tint: n(tint), seatCover: n(seatCover), extendedWarranty: n(ew),
+      modelGroup: Number(group), dealerInsuranceExpense: n(dealerInsExpense), toyotaInsureSubsidy: n(toyotaInsureSubsidy), tmpRebate: n(tmpRebate), cmyCashPromo: n(cif),
+      aorPercent: aor.trim()==='' ? null : n(aor)/100, totalDiSiPercent: diSi.trim()==='' ? null : n(diSi)/100, bankName, termMonths: n(term),
+    };
+    const next: Record<string,{from:unknown;to:unknown}> = {};
+    for (const [k, from] of Object.entries(refSnapshot)) {
+      if (!(k in current)) continue;
+      const to = current[k];
+      const same = typeof from === 'number' && typeof to === 'number' ? Math.abs(from - to) < 0.0001 : String(from ?? '') === String(to ?? '');
+      if (!same && !(from == null && (to === 0 || to === '' || to == null))) next[k] = { from, to };
+    }
+    return next;
+  }, [refSnapshot, vehicleName, srp, dealerPrice, lto, tint, seatCover, ew, group, dealerInsExpense, toyotaInsureSubsidy, tmpRebate, cif, aor, diSi, bankName, term]);
+  const overrideKey = JSON.stringify(overrides);
+  const overrideConfirmedForCurrent = overrideConfirmed && overrideAckKey === overrideKey && overrideKey !== "{}";
+
+
+
+  async function save(newRevision = false) {
+    if (missingRequiredReference) {
+      setSaveMsg('Cannot save: SRP/dealer/model group/bank term/AOR/DI+SI must be complete and available (missing rates are not allowed).');
+      return;
+    }
+    if (Object.keys(overrides).length > 0 && !overrideConfirmedForCurrent) {
+      setSaveMsg('Reference-backed values were manually changed. Confirm the manual overrides before saving.');
+      return;
+    }
+    setSaving(true); setSaveMsg(null);
+    try {
+      const payload = { ...input, referenceSnapshot: refSnapshot, manualOverrides: overrides, manualOverrideConfirmed: overrideConfirmedForCurrent };
+      const res = await fetch('/api/costing/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: newRevision ? null : (savedId || null), lead_id: leadId || null, reference_version_id: refs?.version?.id || null, customer_name: customerName || selectedLead?.prospect_name || null, mp_name: mpName, group_name: groupName || null, costing_date: costingDate, notes, input: payload, result }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save failed');
+      setSavedId(data.id); setSavedCode(data.code || ''); setSaveMsg(`Saved ${data.code || ''}`.trim());
+    } catch(e:any) { setSaveMsg(e?.message || 'Save failed'); }
+    finally { setSaving(false); }
+  }
+
+  async function loadCosting(id: string) {
+    const res = await fetch(`/api/costing/save?id=${encodeURIComponent(id)}`);
+    const data = await res.json();
+    const row = data.rows?.[0];
+    if (!row) return;
+    const inp = row.inputs || {};
+    setSavedId(row.id); setSavedCode(row.costing_code || ''); setLeadId(row.lead_id || ''); setCustomerName(row.customer_name || ''); setGroupName(row.group_name || ''); setCostingDate((prev)=> row.costing_date || prev);
+    setVehicleName(inp.vehicleName || row.vehicle_name || ''); setGroup(String(inp.modelGroup || '1') === '2' ? '2' : '1'); setSrp(String(inp.srp ?? 0)); setDealerPrice(String(inp.dealerPrice ?? 0));
+    setDp(String(((inp.downPaymentPercent ?? 0) * 100) || 0)); setTerm(String(inp.termMonths ?? 0)); setAor(String(((inp.aorPercent ?? 0)*100)||0)); setDiSi(String(((inp.totalDiSiPercent ?? 0)*100)||0)); setSi(String(((inp.siPercent ?? 0)*100)||0));
+    setCommission(String(inp.commission ?? 0)); setDealerDiscount(String(inp.dealerObligatedDiscount ?? 0)); setAdditionalRebate(String(inp.additionalRebate ?? 0)); setAdditionalDiscount(String(inp.additionalDiscount ?? 0)); setCif(String(inp.cmyCashPromo ?? 0)); setTmpRebate(String(inp.tmpRebate ?? 0)); setToyotaInsureSubsidy(String(inp.toyotaInsureSubsidy ?? 0));
+    setLto(String(inp.lto ?? 0)); setInsurance(String(inp.insurance ?? 0)); setTint(String(inp.tint ?? 0)); setFws(String(inp.fullWindshield ?? 0)); setSeatCover(String(inp.seatCover ?? 0)); setEwd(String(inp.ewd ?? 0)); setDoaf(String(inp.doaFee ?? 0)); setEw(String(inp.extendedWarranty ?? 0)); setPdi(String(inp.pdiGasPms ?? 0)); setCmf(String(inp.netCmf ?? 0)); setDealerInsExpense(String(inp.dealerInsuranceExpense ?? 0)); setPaidAccessories(String(inp.paidAccessories ?? 0));
+    setMode(inp.mode === 'manual' ? 'manual' : 'automatic'); setTarget((String(inp.targetUnitIncomePercent ?? 0.0126) === '0.01' ? '0.01' : '0.0126')); setBankName(inp.bankName || row.bank_name || ''); setNotes(row.notes || '');
+    setAorMissing(!!inp.aorMissing); setDiSiMissing(!!inp.totalDiSiMissing);
+    const loadedSnapshot = (inp.referenceSnapshot as Record<string, unknown> | null) || null;
+    const loadedOverrides = (inp.manualOverrides as Record<string, {from: unknown; to: unknown}> | undefined) || {};
+    setRefSnapshot(loadedSnapshot);
+    setOverrideConfirmed(!!inp.manualOverrideConfirmed);
+    setOverrideAckKey(inp.manualOverrideConfirmed ? JSON.stringify(loadedOverrides) : "");
+    setSaveMsg(`Loaded ${row.costing_code || row.id}`);
+  }
+
+  function duplicate() { setSavedId(''); setSavedCode(''); setSaveMsg('Duplicated as new draft (unsaved). Save to create a new costing record.'); }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 text-[12px] text-muted-foreground">
+        <span>Reference: {refs?.version ? <strong className="text-foreground">{refs.version.name}</strong> : 'No published reference version (admin import required)'}</span>
+        {refErr ? <span className="text-destructive">{refErr}</span> : null}
+        {savedCode ? <span>Loaded: <strong className="text-foreground">{savedCode}</strong></span> : null}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1.1fr_.9fr]">
+        <Card>
+          <CardHeader><CardTitle>Inputs</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2"><Label>Existing prospect (C-number)</Label>
+              <Select value={leadId} onChange={(e) => { setLeadId(e.target.value); const l = leads.find(x=>x.id===e.target.value); if (l){ setCustomerName(l.prospect_name); if(l.preferred_model) { setVehicleName(l.preferred_model); setVehicleQuery(l.preferred_model);} } }}>
+                <option value="">Standalone / select prospect</option>
+                {leads.map((l) => <option key={l.id} value={l.id}>{l.lead_code} — {l.prospect_name}</option>)}
+              </Select>
+            </div>
+            {ambiguousReferenceWarnings.length > 0 && <div className="sm:col-span-2 rounded-md border border-red-200 bg-red-50 p-2 text-[12px] text-red-800"><div className="font-medium">Incomplete/ambiguous reference inputs (must be confirmed before relying on result)</div><ul className="list-disc pl-5">{ambiguousReferenceWarnings.map((w,i)=><li key={i}>{w}</li>)}</ul></div>}
+            <div className="space-y-1"><Label>Customer name</Label><Input value={customerName} onChange={e=>setCustomerName(e.target.value)} placeholder={selectedLead?.prospect_name ?? "Customer name"} /></div>
+            <div className="space-y-1"><Label>Group</Label><Input value={groupName} onChange={e=>setGroupName(e.target.value)} placeholder="Group / branch" /></div>
+            <div className="space-y-1"><Label>Costing date</Label><Input type="date" value={costingDate} onChange={e=>setCostingDate(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Marketing Professional</Label><Input value={mpName} readOnly /></div>
+
+            <div className="space-y-1 sm:col-span-2"><Label>Vehicle lookup (published reference data)</Label>
+              <Input value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)} placeholder="Search variant / lot code" />
+              <Select value={selectedVehicleKey} onChange={e=>{ const v=vehicles.find((x:any)=>x.id===e.target.value); if(v) applyVehicle(v); }}>
+                <option value="">Select vehicle…</option>
+                {filteredVehicles.map((v:any)=>(<option key={v.id} value={v.id}>{v.variant || v.model_name} {v.lot_code ? `(${v.lot_code})` : ''} — SRP {Number(v.srp||0).toLocaleString()}</option>))}
+              </Select>
+              {!refs?.version ? <p className="text-[11px] text-amber-700">No published workbook reference loaded. You can still enter values manually.</p> : null}
+            </div>
+
+            <div className="space-y-1"><Label>Vehicle</Label><Input value={vehicleName} onChange={e=>setVehicleName(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Model group</Label><Select value={group} onChange={e=>setGroup(e.target.value as "1"|"2")}><option value="1">Group 1</option><option value="2">Group 2</option></Select></div>
+            <div className="space-y-1"><Label>SRP</Label><Input type="number" value={srp} onChange={e=>setSrp(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Dealer price</Label><Input type="number" value={dealerPrice} onChange={e=>setDealerPrice(e.target.value)} /></div>
+
+            <div className="space-y-1"><Label>Bank</Label>
+              <Select value={bankName} onChange={e=>{ const b=e.target.value; setBankName(b); const first=(refs?.bankRates||[]).find((r:any)=>r.bank_name===b && r.is_available); if(first) applyBankTerm(b, Number(first.term_months)); }}>
+                <option value="">Select bank</option>
+                {bankNames.map((b)=><option key={b} value={b}>{b}</option>)}
+              </Select>
+            </div>
+            <div className="space-y-1"><Label>Term (months)</Label>
+              <Select value={term} onChange={e=>applyBankTerm(bankName, Number(e.target.value))}>
+                <option value={term}>{term || 'Select term'}</option>
+                {availableTerms.map((r:any)=>(<option key={`${r.bank_name}-${r.term_months}`} value={String(r.term_months)} disabled={!r.is_available}>{r.term_months} mo {r.is_available ? '' : '(missing rate - unavailable)'}</option>))}
+              </Select>
+            </div>
+            <div className="space-y-1"><Label>AOR %</Label><Input type="number" step="0.0001" value={aor} onChange={e=>setAor(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Total DI+SI %</Label><Input type="number" step="0.0001" value={diSi} onChange={e=>setDiSi(e.target.value)} /></div>
+            {selectedBankRate && !selectedBankRate.is_available ? <div className="sm:col-span-2 text-[11px] text-amber-700">Selected bank/term has missing rate data and is marked unavailable.</div> : null}
+
+            <div className="space-y-1"><Label>Down payment %</Label><Input type="number" value={dp} onChange={e=>setDp(e.target.value)} /></div>
+            <div className="space-y-1"><Label>SI %</Label><Input type="number" step="0.01" value={si} onChange={e=>setSi(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Target unit income</Label><Select value={target} onChange={e=>setTarget(e.target.value as "0.0126"|"0.01")}><option value="0.0126">1.26% (default)</option><option value="0.01">1.00%</option></Select></div>
+            <div className="space-y-1"><Label>Discount mode</Label><Select value={mode} onChange={e=>setMode(e.target.value as "automatic"|"manual")}><option value="automatic">Automatic</option><option value="manual">Manual</option></Select></div>
+            <div className="space-y-1"><Label>Dealer obligated discount</Label><Input type="number" value={mode==="automatic"?String(result.suggestedDealerObligatedDiscount):dealerDiscount} onChange={e=>setDealerDiscount(e.target.value)} readOnly={mode==="automatic"} /></div>
+            <div className="space-y-1"><Label>Additional discount</Label><Input type="number" value={additionalDiscount} onChange={e=>setAdditionalDiscount(e.target.value)} /></div>
+
+            <div className="space-y-1"><Label>Commission</Label><Input type="number" value={commission} onChange={e=>setCommission(e.target.value)} /></div>
+            <div className="space-y-1"><Label>CMF (net)</Label><Input type="number" value={cmf} onChange={e=>setCmf(e.target.value)} /></div>
+            <div className="space-y-1"><Label>TMP rebate</Label><Input type="number" value={tmpRebate} onChange={e=>setTmpRebate(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Toyota Insure subsidy</Label><Input type="number" value={toyotaInsureSubsidy} onChange={e=>setToyotaInsureSubsidy(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Additional rebate</Label><Input type="number" value={additionalRebate} onChange={e=>setAdditionalRebate(e.target.value)} /></div>
+            <div className="space-y-1"><Label>CIF cash promo</Label><Input type="number" value={cif} onChange={e=>setCif(e.target.value)} /></div>
+
+            <div className="space-y-1"><Label>LTO</Label><Input type="number" value={lto} onChange={e=>setLto(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Insurance (free/cost)</Label><Input type="number" value={insurance} onChange={e=>setInsurance(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Dealer insurance expense</Label><Input type="number" value={dealerInsExpense} onChange={e=>setDealerInsExpense(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Tint</Label><Input type="number" value={tint} onChange={e=>setTint(e.target.value)} /></div>
+            <div className="space-y-1"><Label>FWS</Label><Input type="number" value={fws} onChange={e=>setFws(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Seat cover</Label><Input type="number" value={seatCover} onChange={e=>setSeatCover(e.target.value)} /></div>
+            <div className="space-y-1"><Label>EWD</Label><Input type="number" value={ewd} onChange={e=>setEwd(e.target.value)} /></div>
+            <div className="space-y-1"><Label>DOAF</Label><Input type="number" value={doaf} onChange={e=>setDoaf(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Extended warranty</Label><Input type="number" value={ew} onChange={e=>setEw(e.target.value)} /></div>
+            <div className="space-y-1"><Label>PDI/GAS/PMS</Label><Input type="number" value={pdi} onChange={e=>setPdi(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Paid accessories (cash-out add)</Label><Input type="number" value={paidAccessories} onChange={e=>setPaidAccessories(e.target.value)} /></div>
+            <div className="space-y-1 sm:col-span-2"><Label>Notes</Label><Textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={2} /></div>
+
+            {Object.keys(overrides).length > 0 && (
+              <div className="sm:col-span-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-[12px] text-amber-900">
+                <div className="font-medium">Manual overrides detected (reference-backed values changed)</div>
+                <ul className="list-disc pl-5">{Object.entries(overrides).slice(0,8).map(([k,v])=><li key={k}><span className="font-mono">{k}</span>: {String(v.from ?? '—')} → {String(v.to ?? '—')}</li>)}</ul>
+                <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={overrideConfirmedForCurrent} onChange={e=>{ setOverrideConfirmed(e.target.checked); setOverrideAckKey(e.target.checked ? overrideKey : ""); }} /> I confirm these manual overrides for this costing snapshot.</label>
+              </div>
+            )}
+            <div className="sm:col-span-2 flex flex-wrap gap-2 pt-2">
+              <Button type="button" onClick={()=>save(false)} disabled={saving}>{saving ? 'Saving…' : (savedId ? 'Save changes' : 'Save costing')}</Button>
+              <Button type="button" variant="outline" onClick={()=>save(true)} disabled={saving}>Save as new revision</Button>
+              <Button type="button" variant="outline" onClick={duplicate}>Duplicate</Button>
+              <Button type="button" variant="outline" onClick={()=>window.print()}>Print / Save as PDF</Button>
+              {saveMsg ? <span className="text-[12px] text-muted-foreground self-center">{saveMsg}</span> : null}
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader><CardTitle>Key results</CardTitle></CardHeader>
+            <CardContent className="grid grid-cols-2 gap-3 text-[13px]">
+              <div><div className="text-muted-foreground">Total customer cash-out</div><div className="text-lg font-semibold">₱ {peso(result.totalCashOut)}</div></div>
+              <div><div className="text-muted-foreground">Monthly amortization</div><div className="text-lg font-semibold">₱ {peso(result.monthlyAmortization)}</div></div>
+              <div><div className="text-muted-foreground">Gross SI</div><div className="font-medium">₱ {peso(result.grossSi)}</div></div>
+              <div><div className="text-muted-foreground">Estimated MP incentive</div><div className="font-medium">₱ {peso(result.estimatedMpSalesIncentive)}</div></div>
+              <div><div className="text-muted-foreground">Amount financed</div><div className="font-medium">₱ {peso(result.amountFinanced)}</div></div>
+              <div><div className="text-muted-foreground">Gross down payment</div><div className="font-medium">₱ {peso(result.grossDownPayment)}</div></div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle>Validation</CardTitle></CardHeader>
+            <CardContent className="space-y-2 text-[13px]">
+              <div>Suggested dealer obligated discount: <strong>₱ {peso(result.suggestedDealerObligatedDiscount)}</strong> ({mode} mode)</div>
+              <div>Actual unit income: <strong>₱ {peso(result.unitIncome)}</strong> ({pct(result.unitIncomePercent)} of SRP)</div>
+              <div>Required income ({pct(input.targetUnitIncomePercent)} SRP): ₱ {peso(result.requiredIncomeAmount)}</div>
+              <div>Dynamic income baseline: {baseline ? `₱ ${peso(baseline)}` : "N/A (SI below 1%)"}</div>
+              <div>Max additional discount: {result.maxAdditionalDiscount == null ? "N/A" : `₱ ${peso(result.maxAdditionalDiscount)}`}</div>
+              <div>Net DI: ₱ {peso(result.netDi)} {result.passesNetDiVsGrossSi ? "✓ >= 2x gross SI" : "⚠ below 2x gross SI"}</div>
+              <div>Manager approval (1% net-of-VAT sales note): {result.needsManagerApproval ? "Required / review" : "Not triggered by 1% net-of-VAT threshold"}</div>
+              {result.warnings.length ? <ul className="list-disc pl-5 text-amber-700 dark:text-amber-300">{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul> : <div className="text-emerald-700 dark:text-emerald-300">No validation warnings.</div>}
+            </CardContent>
+          </Card>
+          <Card className="print:block">
+            <CardHeader><CardTitle>Manager costing summary (printable)</CardTitle></CardHeader>
+            <CardContent className="text-[12px] space-y-1">
+              <div className="font-semibold text-center">Regular Financing (Manager&apos;s Copy)</div>
+              <div>Customer: {customerName || selectedLead?.prospect_name || "—"} | MP: {mpName || "—"} | Unit: {vehicleName || "—"}</div>
+              <div>Group: {groupName || "—"} | Date: {costingDate || "—"} | Bank: {bankName || "—"} | Term: {input.termMonths} | AOR: {pct(input.aorPercent)}</div>
+              <div>SRP: ₱ {peso(input.srp)} | Dealer price: ₱ {peso(input.dealerPrice)} | Gross margin: ₱ {peso(result.grossMargin)}</div>
+              <div>Total discounts: ₱ {peso(result.totalDiscounts)} | Net margin: ₱ {peso(result.netMargin)}</div>
+              <div>Downpayment: ₱ {peso(result.grossDownPayment)} | AF: ₱ {peso(result.amountFinanced)} | DP%: {pct(input.downPaymentPercent)}</div>
+              <div>Gross SI: ₱ {peso(result.grossSi)} | Gross DI: ₱ {peso(result.grossDi)} | Net DI: ₱ {peso(result.netDi)} | CMF: ₱ {peso(input.netCmf)}</div>
+              <div>Monthly amortization: ₱ {peso(result.monthlyAmortization)} | Total cash-out: ₱ {peso(result.totalCashOut)}</div>
+              <div>Unit income: ₱ {peso(result.unitIncome)} ({pct(result.unitIncomePercent)}) | Income before direct/indirect/admin: ₱ {peso(result.totalIncomeBeforeExpenses)}</div>
+              <div>Suggested dealer discount: ₱ {peso(result.suggestedDealerObligatedDiscount)} | Max addl discount: {result.maxAdditionalDiscount == null ? 'N/A' : `₱ ${peso(result.maxAdditionalDiscount)}`}</div>
+              {notes ? <div>Notes: {notes}</div> : null}
+              <div className="pt-2 text-muted-foreground">Confidential internal costing. Do not share with customer.</div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle>Saved costings / history</CardTitle></CardHeader>
+        <CardContent className="overflow-auto">
+          <table className="w-full text-[12px]">
+            <thead><tr className="text-left border-b text-muted-foreground"><th className="py-1 pr-2">Code</th><th className="py-1 pr-2">Date</th><th className="py-1 pr-2">Vehicle</th><th className="py-1 pr-2">Customer</th><th className="py-1 pr-2">Bank/Term</th><th className="py-1 pr-2">Action</th></tr></thead>
+            <tbody>
+              {history.map((r:any)=> (
+                <tr key={r.id} className="border-b last:border-0">
+                  <td className="py-1 pr-2">{r.costing_code || r.id.slice(0,8)}</td>
+                  <td className="py-1 pr-2">{r.costing_date || ''}</td>
+                  <td className="py-1 pr-2">{r.vehicle_name || ''}</td>
+                  <td className="py-1 pr-2">{r.customer_name || ''}</td>
+                  <td className="py-1 pr-2">{r.bank_name || ''} {r.term_months ? `${r.term_months}m` : ''}</td>
+                  <td className="py-1 pr-2"><button className="underline text-brand" onClick={()=>loadCosting(r.id)}>Load</button></td>
+                </tr>
+              ))}
+              {history.length===0 ? <tr><td colSpan={6} className="py-2 text-muted-foreground">No saved costings yet.</td></tr> : null}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

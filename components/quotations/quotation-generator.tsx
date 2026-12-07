@@ -1,0 +1,195 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+
+
+type LeadPick = { id: string; lead_code: string; prospect_name: string; preferred_model: string | null };
+
+const peso = (n: number) => n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, defaultQuotationId, mpName, mpEmail, mpPhone }: { leads: LeadPick[]; defaultLeadId?: string; defaultCostingId?: string; defaultQuotationId?: string; mpName: string; mpEmail: string; mpPhone: string }) {
+  const [type, setType] = useState<"cash"|"financing">("cash");
+  const [leadId, setLeadId] = useState(defaultLeadId ?? "");
+  const [costingId, setCostingId] = useState(defaultCostingId ?? "");
+  const [savedId, setSavedId] = useState("");
+
+  const [msg, setMsg] = useState<string | null>(null);
+  const [history, setHistory] = useState<any[]>([]);
+  const [costings, setCostings] = useState<any[]>([]);
+
+  const [quotationDate, setQuotationDate] = useState(new Date().toISOString().slice(0,10));
+  const [customerName, setCustomerName] = useState("");
+  const [modelYear, setModelYear] = useState(String(new Date().getFullYear()+1));
+  const [make, setMake] = useState("TOYOTA");
+  const [variant, setVariant] = useState("");
+  const [colorOptions, setColorOptions] = useState("");
+  const [unitPrice, setUnitPrice] = useState("0");
+  const [discountAmount, setDiscountAmount] = useState("0");
+  const [ltoYears, setLtoYears] = useState("3");
+  const [ltoAmount, setLtoAmount] = useState("0");
+  const [insuranceText, setInsuranceText] = useState("c/o MAA");
+  // financing
+  const [dpPercent, setDpPercent] = useState("20");
+  const [dpAmount, setDpAmount] = useState("0");
+  const [termMonths, setTermMonths] = useState("60");
+  const [monthlyAmort, setMonthlyAmort] = useState("0");
+  const [totalDp, setTotalDp] = useState("0");
+  const [ltoText, setLtoText] = useState("F R E E");
+  const [freebie1, setFreebie1] = useState("Free PMS inclusive of Labor from 1,000kms up to 20,000kms");
+  const [warrantyYears, setWarrantyYears] = useState("5");
+
+  const selectedLead = leads.find(l=>l.id===leadId);
+  const totalPrice = useMemo(() => Math.max(0, Number(unitPrice||0) - Number(discountAmount||0) + (type==="cash" ? Number(ltoAmount||0) : 0)), [unitPrice, discountAmount, ltoAmount, type]);
+
+  useEffect(()=>{ fetch(`/api/quotations/save${leadId?`?leadId=${encodeURIComponent(leadId)}`:''}`).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setHistory(d.rows); }).catch(()=>{}); }, [leadId, savedId]);
+  useEffect(()=>{ if (defaultQuotationId) { fetch(`/api/quotations/save?id=${encodeURIComponent(defaultQuotationId)}`).then(r=>r.json()).then(d=>{ const row=d.rows?.[0]; if(row) loadQuotation(row); }).catch(()=>{}); } // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultQuotationId]);
+  useEffect(()=>{ const url = leadId ? `/api/costing/save?leadId=${encodeURIComponent(leadId)}` : '/api/costing/save'; fetch(url).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setCostings(d.rows); }).catch(()=>{}); }, [leadId]);
+
+  function loadFromLead(id: string) {
+    setLeadId(id); const l = leads.find(x=>x.id===id); if (l) { setCustomerName(l.prospect_name); if (l.preferred_model) setVariant(l.preferred_model); }
+  }
+  function loadCosting(id: string) {
+    const row = costings.find((c:any)=>c.id===id); if (!row) return;
+    setCostingId(id);
+    const inp = row.inputs || {}; const res = row.result || {};
+    setCustomerName(row.customer_name || inp.customerName || customerName);
+    setVariant(inp.vehicleName || row.vehicle_name || variant);
+    setUnitPrice(String(inp.srp ?? 0));
+    setDiscountAmount(String((Number(inp.dealerObligatedDiscount||0) + Number(inp.additionalDiscount||0)) || 0));
+    setDpPercent(String((Number(inp.downPaymentPercent||0)*100) || 20));
+    setDpAmount(String(res.downPaymentNetOfDiscounts ?? inp.downPaymentNetOfDiscounts ?? 0));
+    setTermMonths(String(inp.termMonths || 60));
+    setMonthlyAmort(String(res.monthlyAmortization ?? 0));
+    setTotalDp(String(res.totalCashOut ?? 0));
+    if (inp.bankName) setMsg(`Loaded costing ${row.costing_code || ''}. Review quotation fields before sending.`); else setMsg(`Loaded costing ${row.costing_code || ''}.`);
+  }
+  function loadQuotation(row: any) {
+    const p = row.payload || {};
+    setSavedId(row.id); setType(row.type || 'cash'); setLeadId(row.lead_id || ''); setCostingId(row.costing_id || '');
+    setQuotationDate(row.quotation_date || quotationDate); setCustomerName(row.customer_name || p.customer_name || ''); setModelYear(String(p.model_year || modelYear)); setMake(p.make || 'TOYOTA'); setVariant(p.variant || ''); setColorOptions(p.color_options || '');
+    setUnitPrice(String(p.unit_price ?? 0)); setDiscountAmount(String(p.discount_amount ?? 0)); setLtoYears(String(p.lto_years || 3)); setLtoAmount(String(p.lto_amount ?? 0)); setInsuranceText(p.insurance_text || 'c/o MAA');
+    setDpPercent(String(p.dp_percent ?? 20)); setDpAmount(String(p.dp_amount ?? 0)); setTermMonths(String(p.term_months ?? 60)); setMonthlyAmort(String(p.monthly_amortization ?? 0)); setTotalDp(String(p.total_dp ?? 0)); setLtoText(p.lto_text || 'F R E E'); setFreebie1(p.freebie_1 || freebie1); setWarrantyYears(String(p.warranty_years || 5));
+    setMsg(`Loaded quotation ${row.quotation_code || row.id}`);
+  }
+
+  function payload() {
+    return { type, lead_id: leadId || null, costing_id: costingId || null, quotation_date: quotationDate, customer_name: customerName || selectedLead?.prospect_name || '', model_year: modelYear, make, variant, color_options: colorOptions, unit_price: Number(unitPrice||0), discount_amount: Number(discountAmount||0), lto_years: Number(ltoYears||3), lto_amount: Number(ltoAmount||0), insurance_text: insuranceText, total_price: totalPrice, dp_percent: Number(dpPercent||0), dp_amount: Number(dpAmount||0), term_months: Number(termMonths||0), term_years: Math.round(Number(termMonths||0)/12) || 0, monthly_amortization: Number(monthlyAmort||0), total_dp: Number(totalDp||0), lto_text: ltoText, freebie_1: freebie1, warranty_years: Number(warrantyYears||5), mp_name: mpName, mp_title: 'Marketing Professional', mp_phone: mpPhone, mp_email: mpEmail };
+  }
+
+  async function save(newRevision=false) {
+    setMsg(null);
+    const body = { ...(newRevision ? {} : { id: savedId || undefined }), ...payload(), payload: payload() };
+    const res = await fetch('/api/quotations/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const data = await res.json(); if (!res.ok) { setMsg(data.error || 'Save failed'); return; }
+    setSavedId(data.id); setMsg(`Saved ${data.code || ''}`.trim());
+  }
+
+  async function downloadDocx() {
+    const res = await fetch('/api/quotations/docx', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload()) });
+    if (!res.ok) { const d = await res.json().catch(()=>({})); setMsg(d.error || 'DOCX generation failed'); return; }
+    const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${type}-quotation.docx`; a.click(); URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
+        <Card>
+          <CardHeader><CardTitle>Quotation details</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1"><Label>Type</Label><Select value={type} onChange={e=>setType(e.target.value as any)}><option value="cash">Cash</option><option value="financing">Financing</option></Select></div>
+            <div className="space-y-1"><Label>Quotation date</Label><Input type="date" value={quotationDate} onChange={e=>setQuotationDate(e.target.value)} /></div>
+            <div className="space-y-1 sm:col-span-2"><Label>Existing prospect (C-number)</Label>
+              <Select value={leadId} onChange={e=>loadFromLead(e.target.value)}><option value="">Standalone / select prospect</option>{leads.map(l=><option key={l.id} value={l.id}>{l.lead_code} — {l.prospect_name}</option>)}</Select>
+            </div>
+            <div className="space-y-1 sm:col-span-2"><Label>Load from saved costing</Label>
+              <Select value={costingId} onChange={e=>loadCosting(e.target.value)}><option value="">Select saved costing</option>{costings.map((c:any)=><option key={c.id} value={c.id}>{c.costing_code || c.id.slice(0,8)} — {c.vehicle_name || ''} — {c.customer_name || ''}</option>)}</Select>
+            </div>
+            <div className="space-y-1"><Label>Customer name</Label><Input value={customerName} onChange={e=>setCustomerName(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Model year</Label><Input value={modelYear} onChange={e=>setModelYear(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Make</Label><Input value={make} onChange={e=>setMake(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Variant</Label><Input value={variant} onChange={e=>setVariant(e.target.value)} /></div>
+            <div className="space-y-1 sm:col-span-2"><Label>Color options</Label><Input value={colorOptions} onChange={e=>setColorOptions(e.target.value)} placeholder="e.g. Platinum White Pearl Mica" /></div>
+            <div className="space-y-1"><Label>Unit price (SRP)</Label><Input type="number" value={unitPrice} onChange={e=>setUnitPrice(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Discount</Label><Input type="number" value={discountAmount} onChange={e=>setDiscountAmount(e.target.value)} /></div>
+            {type === 'cash' ? (<>
+              <div className="space-y-1"><Label>LTO years</Label><Input type="number" value={ltoYears} onChange={e=>setLtoYears(e.target.value)} /></div>
+              <div className="space-y-1"><Label>LTO amount</Label><Input type="number" value={ltoAmount} onChange={e=>setLtoAmount(e.target.value)} /></div>
+              <div className="space-y-1 sm:col-span-2"><Label>Insurance text</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} /></div>
+            </>) : (<>
+              <div className="space-y-1"><Label>DP %</Label><Input type="number" value={dpPercent} onChange={e=>setDpPercent(e.target.value)} /></div>
+              <div className="space-y-1"><Label>DP amount (gross)</Label><Input type="number" value={dpAmount} onChange={e=>setDpAmount(e.target.value)} /></div>
+              <div className="space-y-1"><Label>Total down payment (after discounts)</Label><Input type="number" value={totalDp} onChange={e=>setTotalDp(e.target.value)} /></div>
+              <div className="space-y-1"><Label>Term (months)</Label><Input type="number" value={termMonths} onChange={e=>setTermMonths(e.target.value)} /></div>
+              <div className="space-y-1"><Label>Monthly amortization</Label><Input type="number" value={monthlyAmort} onChange={e=>setMonthlyAmort(e.target.value)} /></div>
+              <div className="space-y-1"><Label>LTO/Insurance/Bank fees text</Label><Input value={ltoText} onChange={e=>setLtoText(e.target.value)} /></div>
+            </>)}
+            <div className="space-y-1 sm:col-span-2"><Label>Freebie line 1</Label><Input value={freebie1} onChange={e=>setFreebie1(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Warranty years</Label><Input type="number" value={warrantyYears} onChange={e=>setWarrantyYears(e.target.value)} /></div>
+            <div className="space-y-1"><Label>MP name</Label><Input value={mpName} readOnly /></div>
+            <div className="space-y-1"><Label>MP phone</Label><Input value={mpPhone} readOnly /></div>
+            <div className="space-y-1"><Label>MP email</Label><Input value={mpEmail} readOnly /></div>
+            <div className="sm:col-span-2 flex flex-wrap gap-2 pt-2">
+              <Button type="button" onClick={()=>save(false)}>{savedId ? 'Save changes' : 'Save quotation'}</Button>
+              <Button type="button" variant="outline" onClick={()=>save(true)}>Save as new revision</Button>
+              <Button type="button" variant="outline" onClick={downloadDocx}>Download DOCX</Button>
+              <Button type="button" variant="outline" onClick={()=>window.print()}>Print / Save as PDF</Button>
+              {msg ? <span className="text-[12px] text-muted-foreground self-center">{msg}</span> : null}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="print:block">
+          <CardHeader><CardTitle>Preview (for print/PDF)</CardTitle></CardHeader>
+          <CardContent className="text-[12px] space-y-2">
+            <div className="text-right">{new Date(quotationDate).toLocaleDateString('en-US',{month:'long',day:'2-digit',year:'numeric'})}</div>
+            <div>Dear <strong>{customerName || selectedLead?.prospect_name || 'Customer'}</strong></div>
+            <p>We appreciate your interest in our vehicle line up. It would be a pleasure to present to you our vehicle quotation for <strong>{modelYear} {make} {variant}</strong> as follows:</p>
+            <div className="border rounded-md p-3 space-y-1">
+              <div className="flex justify-between"><span>MODEL:</span><span className="font-medium">{modelYear} {make} {variant}</span></div>
+              <div className="flex justify-between"><span>UNIT PRICE:</span><span>PHP {peso(Number(unitPrice||0))}</span></div>
+              {type==='cash' ? (<>
+                <div className="flex justify-between"><span>{ltoYears} YRS LTO REG:</span><span>PHP {peso(Number(ltoAmount||0))}</span></div>
+                <div className="flex justify-between"><span>COMPREHENSIVE INSURANCE:</span><span>{insuranceText}</span></div>
+                <div className="flex justify-between"><span>DISCOUNT:</span><span>({peso(Number(discountAmount||0))})</span></div>
+                <div className="flex justify-between font-semibold border-t pt-1"><span>TOTAL:</span><span>PHP {peso(totalPrice)}</span></div>
+              </>) : (<>
+                <div className="flex justify-between"><span>{dpPercent}% DOWN PAYMENT:</span><span>PHP {peso(Number(dpAmount||0))}</span></div>
+                <div className="flex justify-between"><span>LTO REGISTRATION:</span><span>{ltoText}</span></div>
+                <div className="flex justify-between"><span>1YR COMPREHENSIVE INSURANCE w/ TPL:</span><span>{ltoText}</span></div>
+                <div className="flex justify-between"><span>BANK FEES:</span><span>{ltoText}</span></div>
+                <div className="flex justify-between"><span>DISCOUNT:</span><span>({peso(Number(discountAmount||0))})</span></div>
+                <div className="flex justify-between font-semibold border-t pt-1"><span>TOTAL DOWN PAYMENT:</span><span>PHP {peso(Number(totalDp||0))}</span></div>
+                <div className="flex justify-between font-semibold"><span>{Math.round(Number(termMonths||0)/12)||''}YRS AMORTIZATION</span><span>PHP {peso(Number(monthlyAmort||0))}</span></div>
+              </>)}
+            </div>
+            <div><div className="font-medium">COLOR OPTIONS:</div><div>{colorOptions || 'Subject to availability'}</div></div>
+            <div><div className="font-medium">FREE ITEMS:</div><ul className="list-disc pl-5"><li>{freebie1}</li><li>Tint</li><li>Genuine Floor Matts</li><li>Factory Rustproofing</li><li>Spare tire</li><li>Set of Tools with Jack</li><li>Toyota Leather Pouch</li><li>Umbrella</li></ul></div>
+            <div><span className="font-medium">WARRANTY:</span> {warrantyYears} years or 140,000 kilometers, whichever comes first.</div>
+            <div className="text-[11px] text-muted-foreground">NOTE: Stated prices are subject to change without prior notice. Delivery is subject to availability of unit upon confirmation of sale.</div>
+            <div className="pt-4"><div>Best regards,</div><div className="font-medium mt-4">{mpName || 'Marketing Professional'}</div><div>Marketing Professional</div><div>Toyota Silang, Cavite Inc.</div><div>Mobile: {mpPhone}</div><div>Email: {mpEmail}</div></div>
+            <div className="text-[11px] text-muted-foreground pt-2">Preview is for browser print/PDF. Use “Download DOCX” for the template-based document.</div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle>Saved quotations / history</CardTitle></CardHeader>
+        <CardContent className="overflow-auto">
+          <table className="w-full text-[12px]"><thead><tr className="text-left border-b text-muted-foreground"><th className="py-1 pr-2">Code</th><th className="py-1 pr-2">Date</th><th className="py-1 pr-2">Type</th><th className="py-1 pr-2">Customer</th><th className="py-1 pr-2">Action</th></tr></thead>
+            <tbody>
+              {history.map((r:any)=>(<tr key={r.id} className="border-b last:border-0"><td className="py-1 pr-2">{r.quotation_code||r.id.slice(0,8)}</td><td className="py-1 pr-2">{r.quotation_date||''}</td><td className="py-1 pr-2">{r.type}</td><td className="py-1 pr-2">{r.customer_name||''}</td><td className="py-1 pr-2"><button className="underline text-brand" onClick={()=>loadQuotation(r)}>Load</button></td></tr>))}
+              {history.length===0 ? <tr><td colSpan={5} className="py-2 text-muted-foreground">No saved quotations yet.</td></tr> : null}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
