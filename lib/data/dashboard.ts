@@ -20,6 +20,7 @@ import type {
 export interface DashboardDateRange {
   from?: string;
   to?: string;
+  allTime?: boolean;
 }
 
 const FINANCING_TRANSACTIONS = ["financing", "in-house financing"];
@@ -200,9 +201,12 @@ export async function getDashboardData(
   const trendYear = trendEnd.year;
   const trendMonth = trendEnd.month;
   const selectedPeriod = dateRangeFromPeriod(year, month);
-  const selectedRange = range?.from || range?.to
-    ? { from: range.from, to: range.to }
-    : selectedPeriod;
+  const isAllTime = Boolean(range?.allTime);
+  const selectedRange = isAllTime
+    ? { from: undefined as string | undefined, to: undefined as string | undefined }
+    : range?.from || range?.to
+      ? { from: range.from, to: range.to }
+      : selectedPeriod;
   const chartStartDate = new Date(trendYear, trendMonth - 1 - 5, 1);
   const chartEndDate = new Date(trendYear, trendMonth, 0);
   const chartStart = toISODate(chartStartDate);

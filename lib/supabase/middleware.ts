@@ -54,13 +54,13 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (user) {
-    const { data: profile } = await supabase
+    const { data: profile, error: profileStatusError } = await supabase
       .from("profiles")
       .select("account_status")
       .eq("id", user.id)
       .maybeSingle();
     // If account_status column is not yet migrated, treat as active.
-    const deactivated = (profile as { account_status?: string } | null)?.account_status === "deactivated";
+    const deactivated = !profileStatusError && (profile as { account_status?: string } | null)?.account_status === "deactivated";
     if (deactivated) {
       await supabase.auth.signOut();
       if (!isPublic) {

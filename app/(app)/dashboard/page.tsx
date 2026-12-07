@@ -70,7 +70,7 @@ export default async function DashboardPage({
     month = p.month;
   }
   const periodRange = dateRangeFromPeriod(year, month);
-  const effectiveRange = resolvedRange.from || resolvedRange.to ? resolvedRange : periodRange;
+  const effectiveRange = resolvedRange.preset === 'all_time' ? { allTime: true as const } : (resolvedRange.from || resolvedRange.to ? resolvedRange : periodRange);
 
   const [data, followUps] = await Promise.all([
     getDashboardData(year, month, effectiveRange),
@@ -87,7 +87,7 @@ export default async function DashboardPage({
   const rangeLabel = resolvedRange.preset === "all_time"
     ? "All time"
     : resolvedRange.from || resolvedRange.to
-      ? `${effectiveRange.from ?? "…"} to ${effectiveRange.to ?? "…"}`
+      ? `${("from" in effectiveRange ? effectiveRange.from : undefined) ?? "…"} to ${("to" in effectiveRange ? effectiveRange.to : undefined) ?? "…"}`
       : `${MONTHS[month - 1]} ${year}`;
 
   const reportsHref = `/reports?year=${year}&month=${month}${resolvedRange.from ? `&from=${resolvedRange.from}` : ""}${resolvedRange.to ? `&to=${resolvedRange.to}` : ""}${resolvedRange.preset ? `&range=${resolvedRange.preset}` : ""}`;

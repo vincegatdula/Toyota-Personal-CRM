@@ -43,9 +43,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     month = p.month;
   }
   const fallback = dateRangeFromPeriod(year, month);
-  const effectiveRange = resolvedRange.from || resolvedRange.to
-    ? { ...resolvedRange, from: resolvedRange.from ?? fallback.from, to: resolvedRange.to ?? fallback.to }
-    : fallback;
+  const effectiveRange = resolvedRange.preset === "all_time"
+    ? { allTime: true as const }
+    : resolvedRange.from || resolvedRange.to
+      ? { ...resolvedRange, from: resolvedRange.from ?? fallback.from, to: resolvedRange.to ?? fallback.to }
+      : fallback;
   const data = await getDashboardData(year, month, effectiveRange);
 
   const qs = new URLSearchParams();
@@ -59,7 +61,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const rangeLabel = resolvedRange.preset === "all_time"
     ? "All time"
     : resolvedRange.from || resolvedRange.to
-      ? `${effectiveRange.from} to ${effectiveRange.to}`
+      ? `${"from" in effectiveRange ? effectiveRange.from : "…"} to ${"to" in effectiveRange ? effectiveRange.to : "…"}`
       : `${MONTH_NAMES[month - 1]} ${year}`;
 
   return (
