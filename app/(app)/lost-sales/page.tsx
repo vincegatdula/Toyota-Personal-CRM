@@ -97,7 +97,7 @@ export default async function LostSalesPage({ searchParams }: { searchParams: Pr
             <TableHeader>
               <TableRow>
                 <TableHead>Lost sale</TableHead>
-                <TableHead>Prospect</TableHead>
+                <TableHead>Prospect (C-No.)</TableHead>
                 {isAdmin ? <TableHead>Owner</TableHead> : null}
                 <TableHead>Reason</TableHead>
                 <TableHead>Stage</TableHead>
@@ -116,8 +116,10 @@ export default async function LostSalesPage({ searchParams }: { searchParams: Pr
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <Link href={`/prospects/${row.lead_id}`} className="hover:underline">{row.prospect_name}</Link>
-                    <Link href={`/prospects/${row.lead_id}`} className="block text-[10px] text-muted-foreground hover:underline">{row.lead_code}</Link>
+                    <Link href={`/prospects/${row.lead_id}`} className="block hover:underline">
+                      <span className="block text-[12px] font-medium">{row.lead_code}</span>
+                      <span className="block text-[10px] text-muted-foreground">{row.prospect_name}</span>
+                    </Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(row.owner_id), row.owner_id)}</Badge></TableCell> : null}
                   <TableCell className="max-w-[240px] truncate">

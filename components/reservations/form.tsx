@@ -52,6 +52,9 @@ export function ReservationForm({
   );
   const [leadId, setLeadId] = useState(record?.lead_id ?? defaultLeadId ?? "");
   const [model, setModel] = useState(record?.reserved_model ?? "");
+  const selectedLead = leads.find((row) => row.id === leadId);
+  const masterModel = selectedLead?.preferred_model ?? "";
+  const showMasterModelPrompt = Boolean(leadId && model.trim() && masterModel.trim() && model.trim() !== masterModel.trim());
 
   const statuses = labels(
     options,
@@ -98,7 +101,7 @@ export function ReservationForm({
               <option value="">Select a prospect</option>
               {leads.map((lead) => (
                 <option key={lead.id} value={lead.id}>
-                  {lead.prospect_name} ({lead.lead_code})
+                  {lead.lead_code} — {lead.prospect_name}
                 </option>
               ))}
             </Select>
@@ -141,6 +144,12 @@ export function ReservationForm({
                 <option key={row.id} value={row.name} />
               ))}
             </datalist>
+            {showMasterModelPrompt ? (
+              <label className="mt-2 flex items-start gap-2 rounded-lg border border-amber-300/50 bg-amber-50/60 px-3 py-2 text-[11px] text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
+                <input type="checkbox" name="update_master_preferred_model" value="true" className="mt-0.5" />
+                <span>Selected model differs from the master prospect&apos;s preferred model ({masterModel}). Update the master prospect preferred model too.</span>
+              </label>
+            ) : null}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="sales_channel">Sales channel</Label>

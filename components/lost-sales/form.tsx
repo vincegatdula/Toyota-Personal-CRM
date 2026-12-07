@@ -137,7 +137,7 @@ export function LostSaleForm({
               <option value="">Select a prospect</option>
               {leads.map((lead) => (
                 <option key={lead.id} value={lead.id}>
-                  {lead.prospect_name} ({lead.lead_code})
+                  {lead.lead_code} — {lead.prospect_name}
                 </option>
               ))}
             </Select>

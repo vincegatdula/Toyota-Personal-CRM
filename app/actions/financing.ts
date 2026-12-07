@@ -95,6 +95,12 @@ export async function saveFinancing(
       remarks: parsed.remarks ?? null,
     };
 
+    if (parsed.update_master_preferred_model && parsed.preferred_model) {
+      let leadUpdate = supabase.from("leads").update({ preferred_model: parsed.preferred_model }).eq("id", parsed.lead_id);
+      if (!context.isAdmin) leadUpdate = leadUpdate.eq("owner_id", user.id);
+      await leadUpdate;
+    }
+
       if (id) {
         let beforeQuery = supabase
           .from("financing_applications")

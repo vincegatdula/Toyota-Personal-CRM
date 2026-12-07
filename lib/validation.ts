@@ -76,6 +76,10 @@ export const financingSchema = z.object({
     }),
   date_released: optionalDate,
   remarks: optionalText,
+  update_master_preferred_model: z
+    .union([z.string(), z.boolean()])
+    .optional()
+    .transform((v) => v === "on" || v === "true" || v === true),
 });
 
 export const reservationSchema = z.object({
@@ -88,6 +92,10 @@ export const reservationSchema = z.object({
   last_customer_update: optionalText,
   next_action: optionalText,
   remarks: optionalText,
+  update_master_preferred_model: z
+    .union([z.string(), z.boolean()])
+    .optional()
+    .transform((v) => v === "on" || v === "true" || v === true),
 });
 
 export const releaseSchema = z.object({

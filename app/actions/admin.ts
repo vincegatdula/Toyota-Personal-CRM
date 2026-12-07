@@ -310,6 +310,65 @@ export async function adminSaveTargetForUser(
   }
 }
 
+export async function adminDeleteMonthlyTarget(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const context = await requireCrmAdminContext();
+  try {
+    const targetId = n(formData.get("target_id"));
+    const userId = n(formData.get("user_id"));
+    const confirm = n(formData.get("confirm"));
+    if (!targetId) throw new Error("Target is required.");
+    if (confirm !== "DELETE") throw new Error("Type DELETE to confirm target deletion.");
+    const admin = createAdminClient();
+    const { data: target } = await admin.from("monthly_targets").select("id, owner_id, year, month").eq("id", targetId).maybeSingle();
+    if (!target) throw new Error("Target not found.");
+    if (userId && target.owner_id !== userId) throw new Error("Target does not belong to the selected user.");
+    const { error } = await admin.from("monthly_targets").delete().eq("id", targetId);
+    if (error) throw new Error(error.message);
+    try {
+      await admin.from("audit_logs").insert({
+        owner_id: context.user.id,
+        table_name: "monthly_targets",
+        record_id: targetId,
+        record_code: `${target.year}-${String(target.month).padStart(2,"0")}`,
+        action: "delete_monthly_target",
+        old_data: target,
+        new_data: { deleted: true },
+        changed_by: context.user.id,
+      });
+    } catch { /* best effort */ }
+    revalidateAdmin();
+    return { ok: true, message: "Monthly target deleted." };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function adminGetUserMonthlyTargets(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState & { targets?: Array<{id:string;year:number;month:number;sales_target:number;financing_target:number;tfs_target:number}> }> {
+  await requireCrmAdminContext();
+  try {
+    const userId = n(formData.get("user_id"));
+    if (!userId) throw new Error("User is required.");
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("monthly_targets")
+      .select("id, year, month, sales_target, financing_target, tfs_target")
+      .eq("owner_id", userId)
+      .order("year", { ascending: false })
+      .order("month", { ascending: false })
+      .limit(60);
+    if (error) throw new Error(error.message);
+    return { ok: true, targets: (data ?? []) as Array<{id:string;year:number;month:number;sales_target:number;financing_target:number;tfs_target:number}> };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 export async function getAdminProfilesWithAvatars() {
   await requireCrmAdminContext();
   const { supabase } = await requireCrmAdminContext();

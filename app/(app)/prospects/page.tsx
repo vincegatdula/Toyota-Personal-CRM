@@ -164,8 +164,8 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
                 <TableRow key={lead.id}>
                   <TableCell>
                     <Link href={`/prospects/${lead.id}`} className="group block">
-                      <span className="block text-[13px] font-medium group-hover:underline">{lead.prospect_name}</span>
-                      <span className="block text-[10px] text-muted-foreground">{lead.lead_code}{lead.contact_number ? ` · ${lead.contact_number}` : ""}</span>
+                      <span className="block text-[12px] font-semibold text-foreground group-hover:underline">{lead.lead_code}</span>
+                      <span className="block text-[11px] text-muted-foreground">{lead.prospect_name}{lead.contact_number ? ` · ${lead.contact_number}` : ""}</span>
                     </Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(lead.owner_id), lead.owner_id)}</Badge></TableCell> : null}

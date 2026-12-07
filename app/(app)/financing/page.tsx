@@ -98,8 +98,8 @@ export default async function FinancingPage({ searchParams }: { searchParams: Pr
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead>Prospect (C-No.)</TableHead>
                 <TableHead>Application</TableHead>
-                <TableHead>Prospect</TableHead>
                 {isAdmin ? <TableHead>Owner</TableHead> : null}
                 <TableHead>Bank / model</TableHead>
                 <TableHead>Status</TableHead>
@@ -111,14 +111,16 @@ export default async function FinancingPage({ searchParams }: { searchParams: Pr
               {result.rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell>
-                    <Link href={`/financing/${row.id}/edit`} className="block hover:underline">
-                      <span className="block text-[12px] font-medium">{row.financing_code}</span>
-                      <span className="block text-[10px] text-muted-foreground">Submitted {formatDate(row.date_submitted)}</span>
+                    <Link href={`/prospects/${row.lead_id}`} className="block hover:underline">
+                      <span className="block text-[12px] font-medium">{row.lead_code}</span>
+                      <span className="block text-[10px] text-muted-foreground">{row.prospect_name}</span>
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <Link href={`/prospects/${row.lead_id}`} className="hover:underline">{row.prospect_name}</Link>
-                    <Link href={`/prospects/${row.lead_id}`} className="block text-[10px] text-muted-foreground hover:underline">{row.lead_code}</Link>
+                    <Link href={`/financing/${row.id}/edit`} className="block hover:underline">
+                      <span className="block text-[12px] font-medium text-muted-foreground">{row.financing_code}</span>
+                      <span className="block text-[10px] text-muted-foreground">Submitted {formatDate(row.date_submitted)}</span>
+                    </Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(row.owner_id), row.owner_id)}</Badge></TableCell> : null}
                   <TableCell>

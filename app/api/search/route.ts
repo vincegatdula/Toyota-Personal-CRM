@@ -26,20 +26,21 @@ export async function GET(request: NextRequest) {
   const scope = <T extends { eq: (column: string, value: string) => T }>(query: T) =>
     context.isAdmin ? query : query.eq("owner_id", user.id);
 
-  const [leads, financing, reservations, releases, lost] = await Promise.all([
-    scope(supabase
-      .from("leads")
-      .select("id, lead_code, prospect_name, preferred_model, pipeline_status, lead_source, contact_number, email"))
-      .or(
-        [
-          `prospect_name.ilike.${like}`,
-          `lead_code.ilike.${like}`,
-          `preferred_model.ilike.${like}`,
-          `contact_number.ilike.${like}`,
-          `email.ilike.${like}`,
-        ].join(","),
-      )
-      .limit(6),
+  const matchingLeadsQuery = scope(supabase
+    .from("leads")
+    .select("id, lead_code, prospect_name, preferred_model, pipeline_status, lead_source, contact_number, email"))
+    .or([
+      `prospect_name.ilike.${like}`,
+      `lead_code.ilike.${like}`,
+      `preferred_model.ilike.${like}`,
+      `contact_number.ilike.${like}`,
+      `email.ilike.${like}`,
+    ].join(","))
+    .limit(20);
+  const { data: matchingLeads } = await matchingLeadsQuery;
+  const matchingLeadIds = (matchingLeads ?? []).map((l) => l.id);
+
+  const [financing, reservations, releases, lost] = await Promise.all([
     scope(supabase
       .from("financing_applications")
       .select("id, financing_code, lead_id, bank, application_status, preferred_model, remarks"))
@@ -49,9 +50,10 @@ export async function GET(request: NextRequest) {
           `bank.ilike.${like}`,
           `preferred_model.ilike.${like}`,
           `remarks.ilike.${like}`,
+          ...(matchingLeadIds.length ? [`lead_id.in.(${matchingLeadIds.join(",")})`] : []),
         ].join(","),
       )
-      .limit(4),
+      .limit(6),
     scope(supabase
       .from("reservations")
       .select("id, reservation_code, lead_id, reserved_model, current_status, remarks"))
@@ -60,9 +62,10 @@ export async function GET(request: NextRequest) {
           `reservation_code.ilike.${like}`,
           `reserved_model.ilike.${like}`,
           `remarks.ilike.${like}`,
+          ...(matchingLeadIds.length ? [`lead_id.in.(${matchingLeadIds.join(",")})`] : []),
         ].join(","),
       )
-      .limit(4),
+      .limit(6),
     scope(supabase
       .from("vehicle_releases")
       .select("id, release_code, lead_id, model_released, transaction, bank, remarks"))
@@ -72,9 +75,10 @@ export async function GET(request: NextRequest) {
           `model_released.ilike.${like}`,
           `bank.ilike.${like}`,
           `remarks.ilike.${like}`,
+          ...(matchingLeadIds.length ? [`lead_id.in.(${matchingLeadIds.join(",")})`] : []),
         ].join(","),
       )
-      .limit(4),
+      .limit(6),
     scope(supabase
       .from("lost_sales")
       .select("id, lost_code, lead_id, primary_loss_reason, preferred_model, competitor_alternative"))
@@ -84,10 +88,12 @@ export async function GET(request: NextRequest) {
           `primary_loss_reason.ilike.${like}`,
           `competitor_alternative.ilike.${like}`,
           `preferred_model.ilike.${like}`,
+          ...(matchingLeadIds.length ? [`lead_id.in.(${matchingLeadIds.join(",")})`] : []),
         ].join(","),
       )
-      .limit(4),
+      .limit(6),
   ]);
+  const leads = { data: (matchingLeads ?? []).slice(0, 6) };
 
   const leadIds = [
     ...new Set(
@@ -133,9 +139,9 @@ export async function GET(request: NextRequest) {
     results.push({
       id: row.id,
       type: "Financing",
-      code: row.financing_code,
-      title: `${row.financing_code} · ${lead?.name ?? "Financing"}`,
-      subtitle: [row.bank, row.application_status, row.preferred_model]
+      code: lead?.code ?? row.financing_code,
+      title: `${lead?.code ?? "Unknown"} · ${lead?.name ?? "Financing"}`,
+      subtitle: [row.financing_code, row.bank, row.application_status, row.preferred_model]
         .filter(Boolean)
         .join(" · "),
       href: `/financing/${row.id}/edit`,
@@ -147,9 +153,9 @@ export async function GET(request: NextRequest) {
     results.push({
       id: row.id,
       type: "Reservation",
-      code: row.reservation_code,
-      title: `${row.reservation_code} · ${lead?.name ?? "Reservation"}`,
-      subtitle: [row.reserved_model, row.current_status].filter(Boolean).join(" · "),
+      code: lead?.code ?? row.reservation_code,
+      title: `${lead?.code ?? "Unknown"} · ${lead?.name ?? "Reservation"}`,
+      subtitle: [row.reservation_code, row.reserved_model, row.current_status].filter(Boolean).join(" · "),
       href: `/reservations/${row.id}/edit`,
     });
   }
@@ -159,9 +165,9 @@ export async function GET(request: NextRequest) {
     results.push({
       id: row.id,
       type: "Release",
-      code: row.release_code,
-      title: `${row.release_code} · ${lead?.name ?? "Release"}`,
-      subtitle: [row.model_released, row.transaction, row.bank]
+      code: lead?.code ?? row.release_code,
+      title: `${lead?.code ?? "Unknown"} · ${lead?.name ?? "Release"}`,
+      subtitle: [row.release_code, row.model_released, row.transaction, row.bank]
         .filter(Boolean)
         .join(" · "),
       href: `/releases/${row.id}/edit`,
@@ -173,9 +179,9 @@ export async function GET(request: NextRequest) {
     results.push({
       id: row.id,
       type: "Lost sale",
-      code: row.lost_code,
-      title: `${row.lost_code} · ${lead?.name ?? "Lost sale"}`,
-      subtitle: [row.primary_loss_reason, row.preferred_model]
+      code: lead?.code ?? row.lost_code,
+      title: `${lead?.code ?? "Unknown"} · ${lead?.name ?? "Lost sale"}`,
+      subtitle: [row.lost_code, row.primary_loss_reason, row.preferred_model]
         .filter(Boolean)
         .join(" · "),
       href: `/lost-sales/${row.id}/edit`,

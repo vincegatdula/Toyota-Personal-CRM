@@ -92,7 +92,7 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
             <TableHeader>
               <TableRow>
                 <TableHead>Reservation</TableHead>
-                <TableHead>Prospect</TableHead>
+                <TableHead>Prospect (C-No.)</TableHead>
                 {isAdmin ? <TableHead>Owner</TableHead> : null}
                 <TableHead>Model / channel</TableHead>
                 <TableHead>Status</TableHead>
@@ -110,8 +110,10 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <Link href={`/prospects/${row.lead_id}`} className="hover:underline">{row.prospect_name}</Link>
-                    <Link href={`/prospects/${row.lead_id}`} className="block text-[10px] text-muted-foreground hover:underline">{row.lead_code}</Link>
+                    <Link href={`/prospects/${row.lead_id}`} className="block hover:underline">
+                      <span className="block text-[12px] font-medium">{row.lead_code}</span>
+                      <span className="block text-[10px] text-muted-foreground">{row.prospect_name}</span>
+                    </Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(row.owner_id), row.owner_id)}</Badge></TableCell> : null}
                   <TableCell>

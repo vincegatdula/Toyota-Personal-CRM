@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+
 import { KeyRound, RefreshCw, Save, ShieldAlert, Trash2, UserMinus, UserPlus, UserRoundCheck } from "lucide-react";
-import { adminCreateUser, adminDeleteUser, adminGetUserDependencyCounts, adminSaveTargetForUser, adminSetAccountStatus, adminSetUserPassword, adminTransferUserRecords, adminUpdateUser } from "@/app/actions/admin";
+import { adminCreateUser, adminDeleteMonthlyTarget, adminDeleteUser, adminGetUserDependencyCounts, adminGetUserMonthlyTargets, adminSaveTargetForUser, adminSetAccountStatus, adminSetUserPassword, adminTransferUserRecords, adminUpdateUser } from "@/app/actions/admin";
 import { initialActionState, type ActionState } from "@/lib/actions-helpers";
 import { MONTH_NAMES } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
@@ -41,11 +42,15 @@ export function AdminUsersManager({
   const [transferState, transferAction, transferPending] = useActionState(adminTransferUserRecords, initialActionState);
   const [deleteState, deleteAction, deletePending] = useActionState(adminDeleteUser, initialActionState);
   const [countsState, countsAction, countsPending] = useActionState(adminGetUserDependencyCounts, initialActionState as ActionState & { counts?: Record<string, number> });
+  const [targetsListState, targetsListAction, targetsListPending] = useActionState(adminGetUserMonthlyTargets, initialActionState as ActionState & { targets?: Array<{id:string;year:number;month:number;sales_target:number;financing_target:number;tfs_target:number}> });
+  const [deleteTargetState, deleteTargetAction, deleteTargetPending] = useActionState(adminDeleteMonthlyTarget, initialActionState);
   const [selectedId, setSelectedId] = useState(profiles[0]?.id ?? "");
   const selected = useMemo(() => profiles.find((profile) => profile.id === selectedId) ?? profiles[0] ?? null, [profiles, selectedId]);
   const [confirmDelete, setConfirmDelete] = useState("");
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string>("");
   const effectiveConfirmDelete = confirmDeleteFor === selectedId ? confirmDelete : "";
+  const [targetDeleteConfirm, setTargetDeleteConfirm] = useState<string>("");
+  const [targetDeleteFor, setTargetDeleteFor] = useState<string>("");
   const counts = (countsState as ActionState & { counts?: Record<string, number> } | undefined)?.counts;
   const totalDeps = counts ? Object.values(counts).reduce((a, b) => a + (Number(b) || 0), 0) : null;
   const isSelectedOwner = selected?.role === "owner";
@@ -215,6 +220,7 @@ export function AdminUsersManager({
                     <input type="hidden" name="user_id" value={selected.id} />
                     <Button type="submit" size="sm" variant="outline" pending={countsPending} pendingText="Checking…"><RefreshCw />Check dependencies</Button>
                     {counts ? <span className="text-[11px] text-muted-foreground">Related records/references: <strong className="text-foreground">{totalDeps}</strong></span> : null}
+                  {counts && Number(counts.monthly_targets ?? 0) > 0 ? <a href="#monthly-targets-admin" className="text-[11px] font-medium text-brand hover:underline">Manage targets</a> : null}
                   </form>
                   {counts ? (
                     <div className="grid gap-1 rounded-lg border border-border bg-muted/20 p-3 text-[11px] text-muted-foreground sm:grid-cols-2">
@@ -238,12 +244,12 @@ export function AdminUsersManager({
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card id="monthly-targets-admin">
                 <CardHeader>
-                  <CardTitle>Individual monthly target</CardTitle>
-                  <CardDescription>Set or override a selected user&apos;s target for a specific month.</CardDescription>
+                  <CardTitle>Individual monthly targets</CardTitle>
+                  <CardDescription>View, add/edit, and delete monthly targets for the selected user. Deleting a target may affect historical target-vs-actual reports but does not delete sales/customer records.</CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-3">
                   <form action={targetAction} key={`target-${selected.id}`} className="grid gap-3 sm:grid-cols-3">
                     <input type="hidden" name="user_id" value={selected.id} />
                     <div className="space-y-1.5"><Label htmlFor="target_year">Year</Label><Input id="target_year" name="year" type="number" defaultValue={initialYear} min={2000} max={2100} /></div>
@@ -262,6 +268,47 @@ export function AdminUsersManager({
                       <Button type="submit" size="sm" pending={targetPending} pendingText="Saving…"><Save />Save user target</Button>
                     </div>
                   </form>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                    <form action={targetsListAction}>
+                      <input type="hidden" name="user_id" value={selected.id} />
+                      <Button type="submit" size="sm" variant="outline" pending={targetsListPending} pendingText="Loading…"><RefreshCw />Load targets</Button>
+                    </form>
+                    <span className="text-[11px] text-muted-foreground">After save/delete, click Load targets / Check dependencies to refresh counts.</span>
+                  </div>
+                  <ActionMessage state={targetsListState as ActionState} />
+                  <ActionMessage state={deleteTargetState} />
+                  {(targetsListState as ActionState & { targets?: Array<{id:string;year:number;month:number;sales_target:number;financing_target:number;tfs_target:number}> }).targets?.length ? (
+                    <div className="overflow-x-auto rounded-lg border border-border">
+                      <table className="w-full text-[12px]">
+                        <thead className="bg-muted/40 text-left text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Period</th><th className="px-3 py-2 font-medium">Sales</th><th className="px-3 py-2 font-medium">Financing</th><th className="px-3 py-2 font-medium">TFS</th><th className="px-3 py-2 font-medium">Action</th></tr></thead>
+                        <tbody>
+                          {((targetsListState as ActionState & { targets?: Array<{id:string;year:number;month:number;sales_target:number;financing_target:number;tfs_target:number}> }).targets ?? []).map((t) => (
+                            <tr key={t.id} className="border-t border-border align-top">
+                              <td className="px-3 py-2">{MONTH_NAMES[t.month-1]} {t.year}</td>
+                              <td className="px-3 py-2">{t.sales_target}</td>
+                              <td className="px-3 py-2">{t.financing_target}</td>
+                              <td className="px-3 py-2">{t.tfs_target}</td>
+                              <td className="px-3 py-2">
+                                <form action={deleteTargetAction} className="space-y-2" onSubmit={(e) => {
+                                  if (!window.confirm(`Delete monthly target for ${selected.full_name || selected.email || 'this user'} (${MONTH_NAMES[t.month-1]} ${t.year})? This may affect historical target-vs-actual reports but will not delete sales/customer records.`)) e.preventDefault();
+                                }}>
+                                  <input type="hidden" name="target_id" value={t.id} />
+                                  <input type="hidden" name="user_id" value={selected.id} />
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Input name="confirm" value={targetDeleteFor===t.id ? targetDeleteConfirm : ""} onChange={(e)=>{ setTargetDeleteFor(t.id); setTargetDeleteConfirm(e.target.value); }} placeholder="Type DELETE" className="h-8 w-28" />
+                                    <Button type="submit" size="sm" variant="destructive" pending={deleteTargetPending} pendingText="Deleting…" disabled={targetDeleteFor!==t.id || targetDeleteConfirm !== 'DELETE'}>Delete</Button>
+                                  </div>
+                                </form>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">No targets loaded yet. Click “Load targets”.</p>
+                  )}
                 </CardContent>
               </Card>
             </>
