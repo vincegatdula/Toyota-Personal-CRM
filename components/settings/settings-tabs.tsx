@@ -181,13 +181,26 @@ export function SettingsTabs({
                   <Download /> Summary (csv)
                 </a>
               </Button>
-              {canManageModels ? (
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/settings?tab=costing-data">Costing reference data <ArrowRight /></Link>
-                </Button>
-              ) : null}
             </CardContent>
           </Card>
+
+          {canManageModels ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Costing Reference Data</CardTitle>
+                <CardDescription>
+                  Upload and publish the official Shared Costing workbook so the Costing Calculator and quotations use current vehicle, bank, insurance, CIF, and rebate data.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button asChild size="sm">
+                  <Link href="/settings?tab=costing-data">
+                    <Calculator className="mr-1 h-3.5 w-3.5" /> Open Costing Data
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
 
           <Card className="lg:col-span-2">
             <CardHeader>
