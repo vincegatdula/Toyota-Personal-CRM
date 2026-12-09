@@ -1,8 +1,9 @@
 import JSZip from "jszip";
 
-export type WorkbookIssue = { level: "error" | "warning"; sheet: string; row?: number; message: string };
+export type WorkbookIssue = { level: "error" | "warning"; sheet: string; row?: number; field?: string; vehicle?: string; message: string; code?: string; };
 
 export interface ParsedUnit {
+  rowNumber: number;
   lotCode: string | null;
   modelName: string;
   variant: string;
@@ -10,17 +11,25 @@ export interface ParsedUnit {
   dealerPrice: number | null;
   lto: number | null;
   tint: number | null;
+  tintStandard: number | null;
+  fwsLumina: number | null;
   seatCover: number | null;
+  doaf: number | null;
   extendedWarranty: number | null;
   pdiGasPms: number | null;
+  commission: number | null;
   doorHandle: number | null;
   modelGroup: 1 | 2 | null;
+  modelGroupSource: "auto" | "missing" | "manual";
+  isComplete: boolean;
+  isAvailableForCosting: boolean;
+  missingFields: string[];
 }
 
-export interface ParsedInsurance { lotCode: string | null; modelName: string; insuranceCost: number | null; subsidy: number | null; isNoSubsidy: boolean; }
-export interface ParsedCif { lotCode: string | null; modelName: string; amount: number | null; isNoIncentive: boolean; raw: string | null; }
-export interface ParsedRebate { lotCode: string | null; modelName: string; dealerAccount: number | null; tmpRebate: number | null; total: number | null; }
-export interface ParsedBankRate { bankName: string; termMonths: number; aorPercent: number | null; totalDiSiPercent: number | null; isAvailable: boolean; missingFields: string[]; }
+export interface ParsedInsurance { rowNumber: number; lotCode: string | null; modelName: string; insuranceCost: number | null; subsidy: number | null; isNoSubsidy: boolean; }
+export interface ParsedCif { rowNumber: number; lotCode: string | null; modelName: string; amount: number | null; isNoIncentive: boolean; raw: string | null; }
+export interface ParsedRebate { rowNumber: number; lotCode: string | null; modelName: string; dealerAccount: number | null; tmpRebate: number | null; total: number | null; }
+export interface ParsedBankRate { rowNumber: number; bankName: string; termMonths: number; aorPercent: number | null; totalDiSiPercent: number | null; isAvailable: boolean; missingFields: string[]; }
 
 export interface WorkbookParseResult {
   units: ParsedUnit[];
@@ -29,20 +38,77 @@ export interface WorkbookParseResult {
   rebates: ParsedRebate[];
   bankRates: ParsedBankRate[];
   issues: WorkbookIssue[];
+  summary: { totalUnits:number; validUnits:number; incompleteUnits:number; validBankRates:number; unavailableBankRates:number; autoGroupedUnits:number; missingGroupUnits:number; consolidatedDuplicates:number; conflictingReferences:number; structuralErrors:number; };
 }
 
 function norm(v: unknown) { return String(v ?? "").replace(/\s+/g, " ").trim(); }
 function normKey(v: unknown) { return norm(v).toLowerCase(); }
+function isDashOrNa(v: unknown) {
+  const s = normKey(v);
+  return s === "-" || s === "—" || s === "n/a" || s === "na";
+}
+function isErrorToken(v: unknown) {
+  const s = norm(v).toUpperCase();
+  return /^#(REF!|N\/A|VALUE!|DIV\/0!|NAME\?|NULL!|NUM!)$/.test(s);
+}
 function toNum(v: unknown): number | null {
-  if (v === null || v === undefined || v === "") return null;
-  const s = String(v).replace(/,/g, "").trim();
-  if (!s || /^-+$/.test(s) || /^n\/?a$/i.test(s)) return null;
-  const n = Number(s);
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const raw = String(v).trim();
+  if (!raw) return null;
+  if (isDashOrNa(raw)) return null;
+  if (isErrorToken(raw)) return null;
+  const cleaned = raw.replace(/₱/g, "").replace(/,/g, "").replace(/\s+/g, "").replace(/^\((.*)\)$/,"-$1");
+  if (!cleaned || /^-+$/.test(cleaned)) return null;
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
+}
+function hasExplicitZero(v: unknown) {
+  if (typeof v === "number") return v === 0;
+  const s = norm(v).replace(/,/g, "").replace(/₱/g, "").trim();
+  return s === "0" || s === "0.0" || s === "0.00";
 }
 function isNoIncentiveText(v: unknown) {
   const s = normKey(v);
-  return s.includes("no incentive") || s === "no" || s === "none" || s === "n/a";
+  return s.includes("no incentive") || s === "no" || s === "none" || s === "n/a" || s === "na";
+}
+function normalizeVariantKey(v: unknown) {
+  return norm(v).toUpperCase().replace(/[^A-Z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function isLikelyVariantName(v: unknown) {
+  const s = norm(v);
+  if (!s) return false;
+  if (/^[A-Z0-9]{1,8}-[A-Z0-9]{2,6}$/i.test(s)) return false;
+  if (/^-?\d+(\.\d+)?$/.test(s.replace(/,/g, ""))) return false;
+  if (s.length < 4) return false;
+  if (!/[A-Za-z]/.test(s)) return false;
+  const k = normKey(s);
+  if (["srp","wsp","lto","seat cover","extended warranty","commission","variant","model","lot id","no incentive","total","unit details"].includes(k)) return false;
+  return true;
+}
+function isLotCode(v: unknown) {
+  return /^[A-Z0-9]{1,8}-[A-Z0-9]{2,6}$/i.test(norm(v));
+}
+export function classifyModelGroup(modelName: string, variant: string): 1 | 2 | null {
+  const name = normalizeVariantKey(`${modelName} ${variant}`);
+  if (/\bINNOVA\b/.test(name)) {
+    if (/\bINNOVA\s+(?:[A-Z0-9]+\s+)*(G|V)\b/.test(name)) return 2;
+    if (/\bINNOVA\s+(?:[A-Z0-9]+\s+)*(J|XE|E)\b/.test(name)) return 1;
+    // common forms like INNOVA 2.8 G / V DSL
+    if (/\bINNOVA\b.*\b(G|V)\b/.test(name) && !/\b(J|XE|E)\b/.test(name)) return 2;
+    if (/\bINNOVA\b.*\b(J|XE|E)\b/.test(name)) return 1;
+    return null;
+  }
+  if (/\bGR\s+COROLLA\b/.test(name)) return 1;
+  if (/\bCOROLLA\s+CROSS\b/.test(name)) return 2;
+  if (/\bCOROLLA\s+ALTIS\b/.test(name)) return 1;
+  if (/\bLAND\s+CRUISER\b/.test(name) || /\bLC\s*300\b/.test(name) || /\bLC300\b/.test(name) || /\bLC\s+FJ\b/.test(name) || /\bLC\s+PRADO\b/.test(name)) return 2;
+  const g1 = ["WIGO","VIOS","RAIZE","ATIV","AVANZA","VELOZ","YARIS CROSS","TAMARAW","LITEACE","GR YARIS","GR86","GR 86","GR SUPRA","CAMRY","RUSH GR","RUSH"];
+  for (const token of g1) { if (name.includes(normalizeVariantKey(token))) return 1; }
+  const g2 = ["ZENIX","FORTUNER","HILUX","HIACE","RAV4","ALPHARD","BZ4X","BZ 4X"];
+  for (const token of g2) { if (name.includes(normalizeVariantKey(token))) return 2; }
+  return null;
 }
 
 async function readSheetRows(zip: JSZip, path: string, shared: string[]) {
@@ -56,10 +122,11 @@ async function readSheetRows(zip: JSZip, path: string, shared: string[]) {
     const rowNum = Number(m[1]);
     const body = m[2];
     const cells: Record<string, string> = { __row: String(rowNum) };
-    const cellMatches = [...body.matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)];
+    // Match both self-closing <c .../> and paired <c ...>...</c>
+    const cellMatches = [...body.matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)];
     for (const cm of cellMatches) {
-      const attrs = cm[1];
-      const inner = cm[2];
+      const attrs = cm[1] || "";
+      const inner = cm[2] || "";
       const ref = /r="([A-Z]+)\d+"/.exec(attrs)?.[1];
       if (!ref) continue;
       const t = /t="([a-z]+)"/.exec(attrs)?.[1];
@@ -73,13 +140,19 @@ async function readSheetRows(zip: JSZip, path: string, shared: string[]) {
           value = v;
         } else {
           // Some sheets store text cells as numeric shared-string refs without explicit t="s".
+          // Only treat as shared-string when t is missing AND the resolved string is clearly text-like
+          // and the numeric form would be an implausible "real" worksheet value for this context.
           const raw = String(v);
           const idx = Number(raw);
           const looksNumeric = /^-?\d+(\.\d+)?$/.test(raw);
           const hasDecimal = raw.includes(".");
           const maybeShared = looksNumeric && !hasDecimal && Number.isInteger(idx) && idx >= 0 && idx < shared.length;
           const sharedVal = maybeShared ? shared[idx] : null;
-          // Prefer shared text when it contains letters (labels like PNB/WIGO) and raw has no decimal.
+          // Prefer shared text only when it contains letters and the raw integer is within a small-ish index range
+          // that commonly collides in these sheets (labels/ids), but avoid hijacking genuine numeric values.
+          // Heuristic: if shared string contains letters, use it; callers that need numbers parse numeric strings themselves.
+          // BUT avoid converting obvious quantities/prices/terms by requiring raw to look like an index (no decimal) and
+          // accepting that some small integers may collide; we handle term column specially by trying both.
           if (sharedVal != null && /[A-Za-z]/.test(sharedVal)) value = sharedVal;
           else value = raw;
         }
@@ -127,26 +200,77 @@ function detectHeaderRow(rows: Record<string,string>[], wanted: string[], max=20
   return -1;
 }
 
-function colByHeader(rows: Record<string,string>[], headerRow: number, needle: string) {
+
+function colByHeaderExact(rows: Record<string,string>[], headerRow: number, needles: string[]) {
   const row = rows[headerRow] || {};
   for (const [c,v] of Object.entries(row)) {
     if (c === '__row') continue;
-    if (normKey(v).includes(normKey(needle))) return c;
+    const k = normKey(v);
+    for (const needle of needles) {
+      const n = normKey(needle);
+      if (k === n || k.includes(n)) return c;
+    }
   }
   return null;
 }
+function getRaw(row: Record<string,string>, col: string | null): unknown {
+  if (!col) return undefined;
+  return row[col];
+}
+function hasMeaningfulValue(v: unknown) {
+  if (v === null || v === undefined) return false;
+  const s = String(v).trim();
+  return s !== "";
+}
+function cellText(v: unknown) { return norm(v); }
+function parseNumericCell(v: unknown): { value: number | null; explicitZero: boolean; error: boolean; dashOrNa: boolean; blank: boolean } {
+  if (v === null || v === undefined || String(v).trim() === "") return { value: null, explicitZero: false, error: false, dashOrNa: false, blank: true };
+  if (isErrorToken(v)) return { value: null, explicitZero: false, error: true, dashOrNa: false, blank: false };
+  if (isDashOrNa(v)) return { value: null, explicitZero: false, error: false, dashOrNa: true, blank: false };
+  if (hasExplicitZero(v)) return { value: 0, explicitZero: true, error: false, dashOrNa: false, blank: false };
+  const n = toNum(v);
+  if (n == null) return { value: null, explicitZero: false, error: false, dashOrNa: false, blank: false };
+  return { value: n, explicitZero: n === 0, error: false, dashOrNa: false, blank: false };
+}
+function pickUnitPrice(v: unknown): number | null {
+  const p = parseNumericCell(v);
+  return p.value;
+}
+function isRowEmpty(row: Record<string,string>) {
+  return Object.entries(row).every(([k,v]) => k === '__row' || String(v ?? '').trim() === '');
+}
+function validateUnitHeaders(rows: Record<string,string>[], hr: number) {
+  const row = rows[hr] || {};
+  const vals = Object.values(row).map(normKey);
+  const has = (needle: string) => vals.some(v => v.includes(needle));
+  return has('variant') && has('srp') && has('wsp');
+}
+function validateBankHeaders(rows: Record<string,string>[]) {
+  const r3 = rows[3] || {}; const r4 = rows[4] || {};
+  const hasTerm = Object.values(r4).some(v => normKey(v) === 'term');
+  const hasAor = Object.values(r4).some(v => normKey(v) === 'aor');
+  const hasBank = Object.values(r3).some(v => ['tfsp','tfsp h','bpi','pnb','secbank','eastwest','bdo','psbank','cbs','rcbc'].includes(normKey(v)));
+  return hasTerm && hasAor && hasBank;
+}
+
+
 
 export async function parseCostingWorkbook(buffer: ArrayBuffer | Buffer): Promise<WorkbookParseResult> {
   const zip = await JSZip.loadAsync(buffer);
   const shared = await loadShared(zip);
   const map = await sheetPathMap(zip);
   const issues: WorkbookIssue[] = [];
+  let consolidatedDuplicates = 0;
+  let conflictingReferences = 0;
 
-  const getSheet = async (namePart: string) => {
+  const getSheet = async (namePart: string, required = true) => {
     const entry = [...map.entries()].find(([n]) => normKey(n).includes(normKey(namePart)));
-    if (!entry) { issues.push({ level:"error", sheet: namePart, message:`Sheet not found: ${namePart}` }); return { name: namePart, rows: [] as Record<string,string>[] }; }
+    if (!entry) {
+      if (required) issues.push({ level:"error", sheet: namePart, message:`Sheet not found: ${namePart}`, code:'sheet_missing' });
+      return { name: namePart, rows: [] as Record<string,string>[], found: false };
+    }
     const rows = await readSheetRows(zip, entry[1], shared);
-    return { name: entry[0], rows };
+    return { name: entry[0], rows, found: true };
   };
 
   const unitSheet = await getSheet("Unit Details");
@@ -157,185 +281,217 @@ export async function parseCostingWorkbook(buffer: ArrayBuffer | Buffer): Promis
 
   const units: ParsedUnit[] = [];
   if (unitSheet.rows.length) {
-    const hr = detectHeaderRow(unitSheet.rows, ["srp", "wsp"]) > 0 ? detectHeaderRow(unitSheet.rows, ["srp", "wsp"]) : detectHeaderRow(unitSheet.rows, ["variant", "srp"]);
-    const cModel = colByHeader(unitSheet.rows, hr, "model") || "B";
-    const cVariant = colByHeader(unitSheet.rows, hr, "variant") || "E";
-    const cLot = colByHeader(unitSheet.rows, hr, "lot") || "J";
-    const cSrp = colByHeader(unitSheet.rows, hr, "srp") || "L";
-    const cWsp = colByHeader(unitSheet.rows, hr, "wsp") || "N";
-    const cLto = colByHeader(unitSheet.rows, hr, "lto") || "P";
-    const cTint = colByHeader(unitSheet.rows, hr, "la35") || "R";
-    const cSeat = colByHeader(unitSheet.rows, hr, "seat") || "X";
-    const cEw = colByHeader(unitSheet.rows, hr, "ext") || "Z";
-    const pickNum = (row: Record<string,string>, primary: string, alts: string[]) => {
-      const p = toNum(row[primary]); if (p != null) return p;
-      for (const a of alts) { const v = toNum(row[a]); if (v != null) return v; }
-      return null;
-    };
-    const pickText = (row: Record<string,string>, primary: string, alts: string[]) => {
-      const p = norm(row[primary]); if (p) return p;
-      for (const a of alts) { const v = norm(row[a]); if (v) return v; }
-      return "";
-    };
+    const hr = detectHeaderRow(unitSheet.rows, ["variant", "srp", "wsp"]) > 0 ? detectHeaderRow(unitSheet.rows, ["variant", "srp", "wsp"]) : 4;
+    if (!validateUnitHeaders(unitSheet.rows, hr)) {
+      issues.push({ level:'error', sheet: unitSheet.name, row: hr, message:`Unexpected Unit Details header structure at row ${hr}. Expected Variant/SRP/WSP columns.`, code:'bad_header' });
+    }
+    const cModel = colByHeaderExact(unitSheet.rows, hr, ["model"]) || "B";
+    const cVariant = colByHeaderExact(unitSheet.rows, hr, ["variant"]) || "E";
+    const cLot = colByHeaderExact(unitSheet.rows, hr, ["lot id","lot"]) || "J";
+    const cSrp = colByHeaderExact(unitSheet.rows, hr, ["srp"]) || "L";
+    const cWsp = colByHeaderExact(unitSheet.rows, hr, ["wsp","dealer price"]) || "N";
+    const cLto = colByHeaderExact(unitSheet.rows, hr, ["lto"]) || "P";
+    const cTint = colByHeaderExact(unitSheet.rows, hr, ["la35","standard tint"]) || "R";
+    const cSeat = colByHeaderExact(unitSheet.rows, hr, ["seat cover"]) || "AA";
+    const cDoaf = colByHeaderExact(unitSheet.rows, hr, ["doaf"]) || "AC";
+    const cEw = colByHeaderExact(unitSheet.rows, hr, ["extended warranty"]) || "AE";
+    const cPdi = colByHeaderExact(unitSheet.rows, hr, ["pdi","gas","pms"]) || "AG";
+    const cComm = colByHeaderExact(unitSheet.rows, hr, ["commission"]) || "AI";
+    const cFws = colByHeaderExact(unitSheet.rows, hr, ["lumina","full windshield"]) || "W";
+
     let currentModel = "";
     for (let r = Math.max(hr + 1, 2); r < unitSheet.rows.length; r++) {
-      const row = rowObj(unitSheet.rows, r); if (!row) continue;
-      const entries = Object.entries(row).filter(([k])=>k!=='__row').map(([col,v])=>({col, raw:String(v??''), text:norm(v), num:toNum(v)}));
-      const textCells = entries.filter(e=>e.text && e.num==null);
-      const numCells = entries.filter(e=>e.num!=null);
-      // lot code heuristic
-      const lotCell = textCells.find(e=>/^[A-Z0-9]{1,8}-[A-Z0-9]{2,6}$/i.test(e.text)) || (norm(row[cLot]) ? {text:norm(row[cLot])} : null);
-      const lot = lotCell?.text || pickText(row, cLot, ["K","J","I"]);
-      // variant/model heuristics
-      const modelCandidates = textCells.filter(e=>e.text.length<=20 && /^[A-Z0-9 .\-/]+$/.test(e.text) && e.text === e.text.toUpperCase() && !/^-/.test(e.text) && e.col <= 'D');
-      const variantCandidates = textCells.filter(e=>e.text.length>=5 && /[A-Z]/i.test(e.text) && !/^[A-Z0-9]{1,8}-[A-Z0-9]{2,6}$/i.test(e.text) && e.col >= 'C' && e.col <= 'H');
-      const model = pickText(row, cModel, ["B","C","D"]) || modelCandidates[0]?.text || "";
-      let variant = pickText(row, cVariant, ["E","F","G","D"]) || variantCandidates.sort((a,b)=>b.text.length-a.text.length)[0]?.text || "";
-      if (model && !currentModel) currentModel = model;
-      if (model && variant && model === variant) { /* keep */ }
-      if (model && !variant) variant = model;
-      // numeric heuristics: SRP/dealer are large values
-      const money = numCells.filter(e=> (e.num as number) > 100000 && (e.num as number) < 20000000).sort((a,b)=>(a.col.length-b.col.length)||(a.col.localeCompare(b.col)));
-      const srp = pickNum(row, cSrp, ["L","K","M"]) ?? money[0]?.num ?? null;
-      const dealerPrice = pickNum(row, cWsp, ["N","M","O"]) ?? (money.find(e=>e.num !== srp && (srp==null || (e.num as number) < srp))?.num ?? null);
-      if (!variant && !lot && srp == null && dealerPrice == null) continue;
-      if (!variant && !lot && !model && srp == null && dealerPrice == null) continue;
-      const variantName = (variant && !/^[A-Z0-9]{1,8}-[A-Z0-9]{2,6}$/i.test(variant)) ? variant : (model && lot ? `${model} (${lot})` : (model || lot || currentModel || 'Unknown'));
-      units.push({
-        lotCode: lot || null,
-        modelName: currentModel || model || variantName,
-        variant: variantName,
-        srp,
-        dealerPrice,
-        lto: pickNum(row, cLto, ["P","O","Q"]) ?? null,
-        tint: pickNum(row, cTint, ["R","Q","S"]) ?? null,
-        seatCover: pickNum(row, cSeat, ["X","W","AA"]) ?? null,
-        extendedWarranty: pickNum(row, cEw, ["Z","AE","AD","Y","AA"]) ?? null,
-        pdiGasPms: pickNum(row, "AF", ["AG","AF","AE"]) ?? null,
+      const row = rowObj(unitSheet.rows, r);
+      if (!row || isRowEmpty(row)) continue;
+
+      const modelRaw = getRaw(row, cModel);
+      const variantRaw = getRaw(row, cVariant);
+      const lotRaw = getRaw(row, cLot);
+      const modelText = cellText(modelRaw);
+      const variantText = cellText(variantRaw);
+      const lotText = cellText(lotRaw);
+      if (modelText) currentModel = modelText;
+
+      const srpCell = parseNumericCell(getRaw(row, cSrp));
+      const wspCell = parseNumericCell(getRaw(row, cWsp));
+      const ltoVal = pickUnitPrice(getRaw(row, cLto));
+      const tintVal = pickUnitPrice(getRaw(row, cTint));
+      const fwsVal = pickUnitPrice(getRaw(row, cFws));
+      const seatVal = pickUnitPrice(getRaw(row, cSeat));
+      const doafVal = pickUnitPrice(getRaw(row, cDoaf));
+      const ewVal = pickUnitPrice(getRaw(row, cEw));
+      const pdiVal = pickUnitPrice(getRaw(row, cPdi));
+      const commVal = pickUnitPrice(getRaw(row, cComm));
+
+      const hasAnyPrice = [srpCell, wspCell].some(c => c.value != null || c.explicitZero) || [ltoVal,tintVal,fwsVal,seatVal,doafVal,ewVal,pdiVal,commVal].some(v => v != null);
+      const variantLooksReal = isLikelyVariantName(variantText);
+      const lotLooksReal = isLotCode(lotText);
+      // skip rows that are not actual vehicle entries (e.g. accessory-only rows)
+      if (!variantLooksReal) {
+        // if there is no variant but there are prices, it's suspicious (like 1200 row) -> warning and skip
+        if (hasAnyPrice || modelText || lotLooksReal) {
+          // only warn when row has some meaningful vehicle-ish content; ignore pure empty/formatting rows
+          const hasModelOrLot = !!modelText || lotLooksReal;
+          if (hasModelOrLot || srpCell.value != null || wspCell.value != null) {
+            issues.push({ level: 'warning', sheet: unitSheet.name, row: r, field: 'variant', vehicle: lotText || modelText || `Row ${r}`, message: `Skipped row ${r}: no valid vehicle variant name found (numeric/accessory/blank variant cell).`, code: 'invalid_variant' });
+          }
+        }
+        continue;
+      }
+
+      const variant = variantText;
+      const modelName = currentModel || modelText || variant;
+      const modelGroup = classifyModelGroup(modelName, variant);
+      const missingFields: string[] = [];
+      if (srpCell.value == null) missingFields.push('srp');
+      if (wspCell.value == null) missingFields.push('dealer_price');
+      if (!lotText) missingFields.push('lot_code');
+      const isComplete = srpCell.value != null && wspCell.value != null && !!lotText;
+      const isAvailableForCosting = srpCell.value != null && wspCell.value != null; // lot can be missing but still usable if unambiguous
+
+      const unit: ParsedUnit = {
+        rowNumber: r,
+        lotCode: lotText || null,
+        modelName,
+        variant,
+        srp: srpCell.value,
+        dealerPrice: wspCell.value,
+        lto: ltoVal,
+        tint: tintVal,
+        tintStandard: tintVal,
+        fwsLumina: fwsVal,
+        seatCover: seatVal,
+        doaf: doafVal,
+        extendedWarranty: ewVal,
+        pdiGasPms: pdiVal,
+        commission: commVal,
         doorHandle: null,
-        modelGroup: null,
-      });
+        modelGroup,
+        modelGroupSource: modelGroup == null ? "missing" : "auto",
+        isComplete,
+        isAvailableForCosting,
+        missingFields,
+      };
+      units.push(unit);
+
+      if (srpCell.error) issues.push({ level:'error', sheet: unitSheet.name, row:r, field:'srp', vehicle: variant, message:`SRP has formula/error value for ${variant} (row ${r}).`, code:'bad_number' });
+      if (wspCell.error) issues.push({ level:'error', sheet: unitSheet.name, row:r, field:'dealer_price', vehicle: variant, message:`WSP/dealer price has formula/error value for ${variant} (row ${r}).`, code:'bad_number' });
+      if (srpCell.value == null) issues.push({ level:'warning', sheet: unitSheet.name, row:r, field:'srp', vehicle: variant, message:`Missing SRP for ${variant}${lotText ? ` (${lotText})` : ''} (row ${r}). Vehicle will be unavailable for finalized costing until corrected.`, code:'missing_srp' });
+      if (wspCell.value == null) issues.push({ level:'warning', sheet: unitSheet.name, row:r, field:'dealer_price', vehicle: variant, message:`Missing dealer price/WSP for ${variant}${lotText ? ` (${lotText})` : ''} (row ${r}). Vehicle will be unavailable for finalized costing until corrected.`, code:'missing_dealer_price' });
+      if (!lotText) issues.push({ level:'warning', sheet: unitSheet.name, row:r, field:'lot_code', vehicle: variant, message:`Missing lot ID for ${variant} (row ${r}). Matching will rely on normalized variant name.`, code:'missing_lot' });
+      if (modelGroup == null) issues.push({ level:'warning', sheet: unitSheet.name, row:r, field:'model_group', vehicle: variant, message:`Model group could not be auto-classified for ${variant} (row ${r}). Set manually before relying on group-based rules.`, code:'missing_model_group' });
     }
   }
 
   const insurance: ParsedInsurance[] = [];
   if (insureSheet.rows.length) {
-    const hr = detectHeaderRow(insureSheet.rows, ["variant","rebate","lot"]);
-    const cModel = colByHeader(insureSheet.rows, hr, "model") || "C";
-    const cVariant = colByHeader(insureSheet.rows, hr, "variant") || "F";
-    const cLot = colByHeader(insureSheet.rows, hr, "lot") || "K";
-    const cCost = colByHeader(insureSheet.rows, hr, "dealer's ins") || colByHeader(insureSheet.rows, hr, "insurance") || "M";
-    const cSub = colByHeader(insureSheet.rows, hr, "sales rebate") || "O";
+    const hr = detectHeaderRow(insureSheet.rows, ["variant","rebate","lot"]) > 0 ? detectHeaderRow(insureSheet.rows, ["variant","rebate","lot"]) : 5;
+    const cModel = colByHeaderExact(insureSheet.rows, hr, ["model"]) || "C";
+    const cVariant = colByHeaderExact(insureSheet.rows, hr, ["variant"]) || "F";
+    const cLot = colByHeaderExact(insureSheet.rows, hr, ["lot code","lot"]) || "K";
+    const cCost = colByHeaderExact(insureSheet.rows, hr, ["dealer's ins","insurance"]) || "M";
+    const cSub = colByHeaderExact(insureSheet.rows, hr, ["sales rebate","subsidy","tmp"]) || "O";
     let currentModel = "";
     for (let r = hr+1; r < insureSheet.rows.length; r++) {
-      const row = rowObj(insureSheet.rows, r); if (!row) continue;
-      const model = norm(row[cModel]); const variant = norm(row[cVariant]); const lot = norm(row[cLot]);
+      const row = rowObj(insureSheet.rows, r); if (!row || isRowEmpty(row)) continue;
+      const model = cellText(getRaw(row,cModel)); const variant = cellText(getRaw(row,cVariant)); const lot = cellText(getRaw(row,cLot));
       if (model) currentModel = model;
       if (!variant && !lot) continue;
-      const rawSub = row[cSub];
-      insurance.push({ lotCode: lot || null, modelName: variant || currentModel || model, insuranceCost: toNum(row[cCost]), subsidy: toNum(rawSub), isNoSubsidy: isNoIncentiveText(rawSub) || rawSub === undefined });
+      const rawSub = getRaw(row,cSub);
+      insurance.push({ rowNumber:r, lotCode: lot || null, modelName: variant || currentModel || model, insuranceCost: pickUnitPrice(getRaw(row,cCost)), subsidy: pickUnitPrice(rawSub), isNoSubsidy: isNoIncentiveText(rawSub) || isDashOrNa(rawSub) || (!hasMeaningfulValue(rawSub) && rawSub !== 0) });
     }
   }
 
   const cifs: ParsedCif[] = [];
   if (cifSheet.rows.length) {
-    const hr = detectHeaderRow(cifSheet.rows, ["variant","cif","lot"]);
-    const cModel = colByHeader(cifSheet.rows, hr, "model") || "C";
-    const cVariant = colByHeader(cifSheet.rows, hr, "variant") || "F";
-    const cLot = colByHeader(cifSheet.rows, hr, "lot") || "K";
-    const cAmt = colByHeader(cifSheet.rows, hr, "cif") || "M";
+    const hr = detectHeaderRow(cifSheet.rows, ["variant","cif","lot"]) > 0 ? detectHeaderRow(cifSheet.rows, ["variant","cif","lot"]) : 5;
+    const cModel = colByHeaderExact(cifSheet.rows, hr, ["model"]) || "C";
+    const cVariant = colByHeaderExact(cifSheet.rows, hr, ["variant"]) || "F";
+    const cLot = colByHeaderExact(cifSheet.rows, hr, ["lot code","lot"]) || "K";
+    const cAmt = colByHeaderExact(cifSheet.rows, hr, ["cif","amount"]) || "M";
     let currentModel = "";
     for (let r = hr+1; r < cifSheet.rows.length; r++) {
-      const row = rowObj(cifSheet.rows, r); if (!row) continue;
-      const model = norm(row[cModel]); const variant = norm(row[cVariant]); const lot = norm(row[cLot]);
+      const row = rowObj(cifSheet.rows, r); if (!row || isRowEmpty(row)) continue;
+      const model = cellText(getRaw(row,cModel)); const variant = cellText(getRaw(row,cVariant)); const lot = cellText(getRaw(row,cLot));
       if (model) currentModel = model;
       if (!variant && !lot) continue;
-      const raw = row[cAmt];
-      cifs.push({ lotCode: lot || null, modelName: variant || currentModel || model, amount: toNum(raw), isNoIncentive: isNoIncentiveText(raw), raw: norm(raw) || null });
+      const raw = getRaw(row,cAmt);
+      cifs.push({ rowNumber:r, lotCode: lot || null, modelName: variant || currentModel || model, amount: toNum(raw), isNoIncentive: isNoIncentiveText(raw), raw: norm(raw) || null });
     }
   }
 
   const rebates: ParsedRebate[] = [];
   if (rebateSheet.rows.length) {
-    const hr = detectHeaderRow(rebateSheet.rows, ["unit details","lot id","tmp rebate"]);
-    const cModel = colByHeader(rebateSheet.rows, hr, "unit") || "C";
-    const cLot = colByHeader(rebateSheet.rows, hr, "lot") || "D";
-    const cDealer = colByHeader(rebateSheet.rows, hr, "dlr") || "E";
-    const cTmp = colByHeader(rebateSheet.rows, hr, "tmp") || "F";
-    const cTotal = colByHeader(rebateSheet.rows, hr, "total") || "G";
+    const hr = detectHeaderRow(rebateSheet.rows, ["unit details","lot id","tmp rebate"]) > 0 ? detectHeaderRow(rebateSheet.rows, ["unit details","lot id","tmp rebate"]) : 4;
+    const cModel = colByHeaderExact(rebateSheet.rows, hr, ["unit details","variant","model"]) || "C";
+    const cLot = colByHeaderExact(rebateSheet.rows, hr, ["lot id","lot"]) || "D";
+    const cDealer = colByHeaderExact(rebateSheet.rows, hr, ["dlr","dealer"]) || "E";
+    const cTmp = colByHeaderExact(rebateSheet.rows, hr, ["tmp rebate","tmp"]) || "F";
+    const cTotal = colByHeaderExact(rebateSheet.rows, hr, ["total"]) || "G";
     for (let r = hr+1; r < rebateSheet.rows.length; r++) {
-      const row = rowObj(rebateSheet.rows, r); if (!row) continue;
-      const model = norm(row[cModel]); const lot = norm(row[cLot]);
+      const row = rowObj(rebateSheet.rows, r); if (!row || isRowEmpty(row)) continue;
+      const model = cellText(getRaw(row,cModel)); const lot = cellText(getRaw(row,cLot));
       if (!model && !lot) continue;
-      rebates.push({ lotCode: lot || null, modelName: model || lot, dealerAccount: toNum(row[cDealer]), tmpRebate: toNum(row[cTmp]), total: toNum(row[cTotal]) });
+      rebates.push({ rowNumber:r, lotCode: lot || null, modelName: model || lot, dealerAccount: toNum(getRaw(row,cDealer)), tmpRebate: toNum(getRaw(row,cTmp)), total: toNum(getRaw(row,cTotal)) });
     }
   }
 
   const bankRates: ParsedBankRate[] = [];
   if (bankSheet.rows.length) {
-    // Bank Rates sheet layout varies (merged headers). Scan header rows for bank names and nearby AOR/DI columns.
-    const headerRows = [1,2,3,4,5].map((r)=>rowObj(bankSheet.rows,r));
-    const allCols = Array.from(new Set(headerRows.flatMap((r)=>Object.keys(r)).filter(c=>c!=="__row"))).sort((a,b)=>a.length-b.length||a.localeCompare(b));
-    const bankNames = new Set(["tfsp","tfsph","tfs","bpi","pnb","security bank","secbank","maybank","rcbc","eastwest","bdo","psbank","chinabank","robinsons bank","sterling bank","baiphil"]);
-    const anchors: { bank: string; col: string; colIdx: number }[] = [];
-    for (let ri=0; ri<headerRows.length; ri++) {
-      const row = headerRows[ri];
-      for (const c of allCols) {
-        const v = norm(row[c]); if (!v) continue;
-        const key = normKey(v);
-        if (bankNames.has(key) || ["bpi","pnb","tfsp","tfsp h","tfsph","security bank","secbank","maybank","rcbc","eastwest","bdo","psbank","chinabank","robinsons bank","sterling"].includes(key)) {
-          anchors.push({ bank: v.replace(/\s+/g,' ').trim(), col: c, colIdx: allCols.indexOf(c) });
+    if (!validateBankHeaders(bankSheet.rows)) {
+      issues.push({ level:'error', sheet: bankSheet.name, message:'Unexpected Bank Rates header structure. Expected TERM/AOR/DI columns.', code:'bad_header' });
+    }
+    // Detect bank columns from header rows (row 3 bank names, row 4 AOR/DI labels). Fallback to known layout.
+    const fixedPairs: Array<[string,string,string]> = [];
+    const headerRow3 = rowObj(bankSheet.rows, 3);
+    const headerRow4 = rowObj(bankSheet.rows, 4);
+    const cols = Array.from(new Set([...Object.keys(headerRow3), ...Object.keys(headerRow4)])).filter(c=>c!=='__row').sort((a,b)=>a.length-b.length||a.localeCompare(b));
+    for (let i=0;i<cols.length;i++) {
+      const c = cols[i];
+      const label = normKey(getRaw(headerRow4, c));
+      if ((label === 'aor' || label.includes('aor'))) {
+        let bankName = cellText(getRaw(headerRow3, c));
+        if (!bankName) {
+          // scan left for nearest non-empty row3 label
+          for (let k=i-1;k>=0;k--) { const b=cellText(getRaw(headerRow3, cols[k])); if (b) { bankName=b; break; } }
+        }
+        let diCol: string | null = null;
+        for (let j=i+1;j<cols.length && j<i+4;j++) {
+          const l2 = normKey(getRaw(headerRow4, cols[j]));
+          if (l2 === 'di' || l2.includes('di')) { diCol = cols[j]; break; }
+        }
+        fixedPairs.push([c, diCol || cols[i+1] || c, bankName || `Bank ${c}`]);
+      }
+    }
+    if (fixedPairs.length === 0) {
+      fixedPairs.push(["D","E","TFSPH"],["F","G","PNB"],["H","I","BPI"],["J","K","SECBANK"],["L","M","EASTWEST"],["N","O","BDO"],["P","Q","PSBANK"],["R","S","CBS"],["T","U","STERLING BANK"],["V","W","BMI"],["X","Y","BOC"],["Z","AA","RCBC"],["AB","AC","PBB"],["AD","AE","MAYBANK"],["AF","AG","RCBC SAVINGS"],["AH","AI","CHINABANK"],["AJ","AK","UCPB"],["AL","AM","DBP"]);
+    }
+
+    // build available columns from row 4 headers so we don't hardcode beyond structure; but keep fixed map as primary since workbook uses merged headers.
+    for (let r=2; r<bankSheet.rows.length; r++) {
+      const row = rowObj(bankSheet.rows, r); if (!row || isRowEmpty(row)) continue;
+
+      let term = toNum(row["C"] ?? row["B"] ?? row["A"]);
+      // if C resolved to a shared-string label (e.g. index collision), try B/A numeric-only fallback
+      if (term == null || term < 6 || term > 120 || Math.abs(term-Math.round(term))>0.001) {
+        const rawC = row["C"]; const rawB = row["B"]; const rawA = row["A"];
+        for (const cand of [rawC, rawB, rawA]) {
+          const n = toNum(cand);
+          if (n != null && n >= 6 && n <= 120 && Math.abs(n-Math.round(n))<=0.001) { term = n; break; }
         }
       }
-    }
-    // de-dupe by bank+nearby col
-    const seen = new Set<string>();
-    const bankCols: { bank: string; aorCol: string; diCol: string | null }[] = [];
-    for (const a of anchors) {
-      // find AOR/DI columns to the right of anchor (within next 4 cols)
-      let aorCol: string | null = null; let diCol: string | null = null;
-      for (let i=a.colIdx; i<Math.min(allCols.length, a.colIdx+6); i++) {
-        const c = allCols[i];
-        const hv = normKey(headerRows[3][c] || headerRows[2][c] || headerRows[4][c] || headerRows[1][c] || "");
-        if (!aorCol && (hv === "aor" || hv.includes("aor"))) aorCol = c;
-        if (!diCol && (hv === "di" || hv === "di%" || hv.includes(" di") || hv.endsWith("di"))) diCol = c;
-      }
-      // fallback: known layout pairs from sheet (D/E TFSP, F/G PNB, H/I BPI, J/K Security, L/M Maybank etc.)
-      if (!aorCol) {
-        const c = a.col; aorCol = c; // may be wrong but better than dropping
-      }
-      const key = normKey(a.bank)+"|"+aorCol+"|"+(diCol||"");
-      if (seen.has(key)) continue; seen.add(key);
-      bankCols.push({ bank: a.bank, aorCol, diCol });
-    }
-    // Fallback hard map if headers were not detected reliably
-    if (bankCols.length === 0) {
-      bankCols.push(
-        { bank: "TFSPH", aorCol: "D", diCol: "E" },
-        { bank: "PNB", aorCol: "F", diCol: "G" },
-        { bank: "BPI", aorCol: "H", diCol: "I" },
-        { bank: "Security Bank", aorCol: "J", diCol: "K" },
-        { bank: "Maybank", aorCol: "L", diCol: "M" },
-        { bank: "RCBC", aorCol: "N", diCol: "O" },
-        { bank: "Eastwest", aorCol: "P", diCol: "Q" },
-      );
-    }
-    const fixedPairs: Array<[string,string,string]> = [["D","E","TFSPH"],["F","G","PNB"],["H","I","BPI"],["J","K","Security Bank"],["L","M","Maybank"],["N","O","RCBC"],["P","Q","Eastwest"],["R","S","China Bank"],["T","U","Bankcom"],["V","W","PSBank"],["X","Y","Robinsons Bank"],["Z","AA","Sterling Bank"]];
-    // Deterministic parse by known sheet layout (A=term, D/E onward bank pairs).
-    for (let r=2; r<bankSheet.rows.length; r++) {
-      const row = rowObj(bankSheet.rows, r); if (!row || Object.keys(row).length===0) continue;
-      const term = toNum(row["C"] ?? row["B"] ?? row["A"]);
       if (term == null || term < 6 || term > 120 || Math.abs(term-Math.round(term))>0.001) continue;
       for (const [ac,dc,bank] of fixedPairs) {
-        const aor = toNum(row[ac]);
-        const di = toNum(row[dc]);
-        if (aor == null && di == null) continue;
+        const rawAor = getRaw(row,ac); const rawDi = getRaw(row,dc);
+        if (!hasMeaningfulValue(rawAor) && !hasMeaningfulValue(rawDi)) continue;
+        const aor = toNum(rawAor);
+        const di = toNum(rawDi);
         const missing: string[] = [];
+        // explicit 0 is valid; missing means blank/dash/NA/error/unparseable
         if (aor == null) missing.push("aor");
         if (di == null) missing.push("total_di_si");
-        // Unavailable whenever any required rate is missing. Explicit 0 is allowed.
         const isAvailable = aor != null && di != null;
-        bankRates.push({ bankName: bank, termMonths: Math.round(term), aorPercent: aor, totalDiSiPercent: di, isAvailable, missingFields: missing });
+        bankRates.push({ rowNumber:r, bankName: bank, termMonths: Math.round(term), aorPercent: aor, totalDiSiPercent: di, isAvailable, missingFields: missing });
       }
     }
   }
@@ -347,33 +503,68 @@ export async function parseCostingWorkbook(buffer: ArrayBuffer | Buffer): Promis
       const k = keyFn(it); if (!k) continue;
       const prev = map.get(k);
       if (!prev) { map.set(k,it); continue; }
-      const res = merge(prev,it); map.set(k,res.item); if (res.conflict) issues.push({level:"warning", sheet, message:res.conflict});
+      const res = merge(prev,it); map.set(k,res.item);
+      const itemAny = res.item as unknown as { rowNumber?: number; variant?: string; modelName?: string };
+      if (res.conflict) { conflictingReferences++; issues.push({level:"error", sheet, row: itemAny.rowNumber, vehicle: itemAny.variant || itemAny.modelName, message:res.conflict, code:'conflict'}); }
+      else { consolidatedDuplicates++; }
     }
     return [...map.values()];
   }
+  const unitKey = (u: ParsedUnit) => `${normalizeVariantKey(u.variant)}|${normKey(u.lotCode||'')}`;
+  const refKey = (r: {lotCode:string|null; modelName:string; rowNumber:number}) => {
+    const lot = normKey(r.lotCode||'');
+    const name = normalizeVariantKey(r.modelName);
+    return `${name}|${lot}`; // never lot-only
+  };
 
-  const unitsC = consolidate(units, u => `${normKey(u.lotCode||u.variant)}|${normKey(u.variant)}`, (a,b)=> {
-    const same = a.srp===b.srp && a.dealerPrice===b.dealerPrice;
-    return { item: a.srp!=null?a:b, conflict: same?undefined:`Conflicting duplicate unit ${a.variant} (${a.lotCode||'no lot'})` };
+  const unitsC = consolidate(units, unitKey, (a,b)=> {
+    const same = a.srp===b.srp && a.dealerPrice===b.dealerPrice && a.lto===b.lto && a.tint===b.tint && a.seatCover===b.seatCover && a.extendedWarranty===b.extendedWarranty && a.pdiGasPms===b.pdiGasPms && a.commission===b.commission && a.modelGroup===b.modelGroup;
+    if (same) return { item: a.rowNumber <= b.rowNumber ? a : b };
+    return { item: a, conflict:`Conflicting duplicate unit ${a.variant} (${a.lotCode||'no lot'}) rows ${a.rowNumber}/${b.rowNumber}. Kept first; review required.` };
   }, unitSheet.name);
-  const insC = consolidate(insurance, i => normKey(i.lotCode||i.modelName), (a,b)=>({ item: a.insuranceCost!=null?a:b, conflict: (a.insuranceCost!==b.insuranceCost||a.subsidy!==b.subsidy)?`Conflicting insurance duplicate ${a.modelName}`:undefined }), insureSheet.name);
-  const cifsC = consolidate(cifs, i => `${normKey(i.lotCode||i.modelName)}`, (a,b)=>{
+
+  const insC = consolidate(insurance, refKey, (a,b)=>{
+    const same = a.insuranceCost===b.insuranceCost && a.subsidy===b.subsidy && a.isNoSubsidy===b.isNoSubsidy;
+    if (same) return { item: a };
+    return { item: a, conflict:`Conflicting insurance rows for ${a.modelName} (${a.lotCode||'no lot'}) rows ${a.rowNumber}/${b.rowNumber}.` };
+  }, insureSheet.name);
+  const cifsC = consolidate(cifs, refKey, (a,b)=>{
     const same = a.amount===b.amount && a.isNoIncentive===b.isNoIncentive;
-    return { item: (a.amount!=null||a.isNoIncentive)?a:b, conflict: same?undefined:`Conflicting CIF duplicate ${a.modelName} (${a.lotCode||'no lot'})` };
+    if (same) return { item: (a.amount!=null||a.isNoIncentive)?a:b };
+    return { item: a, conflict:`Conflicting CIF rows for ${a.modelName} (${a.lotCode||'no lot'}) rows ${a.rowNumber}/${b.rowNumber}.` };
   }, cifSheet.name);
-  const rebatesC = consolidate(rebates, i => normKey(i.lotCode||i.modelName), (a,b)=>({ item: a.total!=null?a:b, conflict: (a.total!==b.total)?`Conflicting rebate duplicate ${a.modelName}`:undefined }), rebateSheet.name);
-  const bankC = consolidate(bankRates, i => `${normKey(i.bankName)}|${i.termMonths}`, (a,b)=>({ item: a.aorPercent!=null?a:b, conflict: (a.aorPercent!==b.aorPercent||a.totalDiSiPercent!==b.totalDiSiPercent)?`Conflicting bank rate ${a.bankName} ${a.termMonths}m`:undefined }), bankSheet.name);
+  const rebatesC = consolidate(rebates, refKey, (a,b)=>{
+    const same = a.total===b.total && a.dealerAccount===b.dealerAccount && a.tmpRebate===b.tmpRebate;
+    if (same) return { item: a.total!=null?a:b };
+    return { item: a, conflict:`Conflicting rebate rows for ${a.modelName} (${a.lotCode||'no lot'}) rows ${a.rowNumber}/${b.rowNumber}.` };
+  }, rebateSheet.name);
+  const bankC = consolidate(bankRates, i => `${normKey(i.bankName)}|${i.termMonths}`, (a,b)=>{
+    const same = a.aorPercent===b.aorPercent && a.totalDiSiPercent===b.totalDiSiPercent;
+    if (same) return { item: a };
+    return { item: a, conflict:`Conflicting bank rate ${a.bankName} ${a.termMonths}m rows ${a.rowNumber}/${b.rowNumber}.` };
+  }, bankSheet.name);
 
-  // Flag incomplete/ambiguous reference rows so admin can correct before publish.
-  for (const u of unitsC) {
-    if (u.srp == null || u.dealerPrice == null) issues.push({level:"error", sheet: unitSheet.name, message:`Incomplete unit pricing for ${u.variant || u.modelName} (${u.lotCode || 'no lot'}): missing SRP/dealer price.`});
-    if (u.modelGroup == null) issues.push({level:"warning", sheet: unitSheet.name, message:`Model group missing for ${u.variant || u.modelName} (${u.lotCode || 'no lot'}). Set before using auto group-based rules.`});
-  }
   for (const b of bankC) {
-    if (!b.isAvailable) issues.push({level:"warning", sheet: bankSheet.name, message:`Bank rate unavailable ${b.bankName} ${b.termMonths}m: missing ${b.missingFields.join(', ') || 'required rate'}.`});
+    if (!b.isAvailable) issues.push({level:"warning", sheet: bankSheet.name, row:b.rowNumber, vehicle:`${b.bankName} ${b.termMonths}m`, field: b.missingFields.join(',')||'rate', message:`Bank rate unavailable ${b.bankName} ${b.termMonths}m: missing ${b.missingFields.join(', ') || 'required rate'}.`, code:'bank_rate_unavailable'});
   }
-  if (unitsC.length===0) issues.push({level:"error",sheet:unitSheet.name,message:"No unit rows parsed."});
-  if (bankC.length===0) issues.push({level:"error",sheet:bankSheet.name,message:"No bank rate rows parsed."});
+  if (unitsC.length===0) issues.push({level:"error",sheet:unitSheet.name,message:"No valid unit rows parsed.", code:'no_units'});
+  if (bankC.length===0) issues.push({level:"error",sheet:bankSheet.name,message:"No valid bank rate rows parsed.", code:'no_bank_rates'});
 
-  return { units: unitsC, insurance: insC, cifs: cifsC, rebates: rebatesC, bankRates: bankC, issues };
+  const structuralErrors = issues.filter(i=>i.level==='error' && (i.code==='sheet_missing'||i.code==='bad_header'||i.code==='no_units'||i.code==='no_bank_rates'||i.code==='bad_number')).length;
+  const validUnits = unitsC.filter(u=>u.isAvailableForCosting).length;
+  const incompleteUnits = unitsC.filter(u=>!u.isAvailableForCosting).length;
+  const missingGroupUnits = unitsC.filter(u=>u.modelGroup==null).length;
+  const autoGroupedUnits = unitsC.filter(u=>u.modelGroup!=null).length;
+  const validBankRates = bankC.filter(b=>b.isAvailable).length;
+  const unavailableBankRates = bankC.filter(b=>!b.isAvailable).length;
+
+  return {
+    units: unitsC,
+    insurance: insC,
+    cifs: cifsC,
+    rebates: rebatesC,
+    bankRates: bankC,
+    issues,
+    summary: { totalUnits: unitsC.length, validUnits, incompleteUnits, validBankRates, unavailableBankRates, autoGroupedUnits, missingGroupUnits, consolidatedDuplicates, conflictingReferences, structuralErrors }
+  };
 }

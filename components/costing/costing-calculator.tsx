@@ -80,7 +80,11 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     fetch(url).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setHistory(d.rows); }).catch(()=>{});
   }, [leadId, savedId]);
 
-  const vehicles = useMemo(() => refs?.vehicles ?? [], [refs]);
+  const vehicles = useMemo(() => (refs?.vehicles ?? []).filter((v:any) => {
+    const meta = (v.metadata || {}) as any;
+    if (meta.is_available_for_costing === false) return false;
+    return v.srp != null && v.dealer_price != null;
+  }), [refs]);
   const filteredVehicles = useMemo(() => {
     const q = vehicleQuery.trim().toLowerCase();
     const list = vehicles;
@@ -88,14 +92,41 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     return list.filter((v:any) => `${v.model_name} ${v.variant||""} ${v.lot_code||""}`.toLowerCase().includes(q)).slice(0, 200);
   }, [vehicles, vehicleQuery]);
 
+  function normKey(v: unknown) { return String(v ?? '').replace(/\s+/g,' ').trim().toLowerCase(); }
+  function normVariant(v: unknown) { return normKey(v).replace(/[^a-z0-9]+/g,' ').trim(); }
+  function findRefRow(rows: any[], lot: string, variant: string) {
+    const nLot = normKey(lot);
+    const nVar = normVariant(variant);
+    // 1) exact lot+variant
+    const hit = rows.find((r:any)=> nLot && normKey(r.lot_code)===nLot && normVariant(r.model_name||r.variant)===nVar);
+    if (hit) return { row: hit, ambiguous: false };
+    // 2) unique variant match
+    const byVar = rows.filter((r:any)=> nVar && normVariant(r.model_name||r.variant)===nVar);
+    if (byVar.length === 1) return { row: byVar[0], ambiguous: false };
+    if (byVar.length > 1) {
+      // if lot narrows uniquely
+      const byVarLot = byVar.filter((r:any)=> nLot && normKey(r.lot_code)===nLot);
+      if (byVarLot.length === 1) return { row: byVarLot[0], ambiguous: false };
+      return { row: null, ambiguous: true };
+    }
+    // 3) unique lot match only when no variant match exists
+    const byLot = rows.filter((r:any)=> nLot && normKey(r.lot_code)===nLot);
+    if (byLot.length === 1) return { row: byLot[0], ambiguous: false };
+    if (byLot.length > 1) return { row: null, ambiguous: true };
+    return { row: null, ambiguous: false };
+  }
+
   function applyVehicle(v: any) {
     setSelectedVehicleKey(v.id);
     const name = v.variant || v.model_name;
-    const lot = String(v.lot_code || "").toLowerCase();
-    const vname = String(v.variant || v.model_name || "").toLowerCase();
-    const ins = (refs?.insurance||[]).find((r:any)=> (lot && String(r.lot_code||"").toLowerCase()===lot) || String(r.model_name||"").toLowerCase()===vname);
-    const reb = (refs?.rebates||[]).find((r:any)=> (lot && String(r.lot_code||"").toLowerCase()===lot) || String(r.model_name||"").toLowerCase()===vname);
-    const cf = (refs?.cifs||[]).find((r:any)=> (lot && String(r.lot_code||"").toLowerCase()===lot) || String(r.model_name||"").toLowerCase()===vname);
+    const lot = String(v.lot_code || "");
+    const vname = String(v.variant || v.model_name || "");
+    const insMatch = findRefRow(refs?.insurance||[], lot, vname);
+    const rebMatch = findRefRow(refs?.rebates||[], lot, vname);
+    const cfMatch = findRefRow(refs?.cifs||[], lot, vname);
+    const ins = insMatch.row;
+    const reb = rebMatch.row;
+    const cf = cfMatch.row;
     const snap: Record<string, unknown> = {
       vehicleName: name,
       srp: v.srp ?? null,
@@ -110,6 +141,11 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
       tmpRebate: reb ? (reb.metadata?.tmp_rebate ?? reb.rebate_amount ?? null) : null,
       cmyCashPromo: cf ? (cf.is_no_incentive ? 0 : (cf.amount ?? null)) : null,
     };
+    const ambiguous: string[] = [];
+    if (insMatch.ambiguous) ambiguous.push('insurance');
+    if (rebMatch.ambiguous) ambiguous.push('rebate');
+    if (cfMatch.ambiguous) ambiguous.push('CIF');
+    if (ambiguous.length) setSaveMsg(`Warning: ambiguous ${ambiguous.join(', ')} reference match for selected vehicle. Review values before saving.`);
     setRefSnapshot(snap);
     setOverrideConfirmed(false);
     setOverrideAckKey("");

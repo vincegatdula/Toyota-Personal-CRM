@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 type Version = { id: string; name: string; status: string; source_file_name: string | null; effective_date: string | null; published_at: string | null; created_at: string; notes: string | null };
-type VehicleQualityRow = { id: string; lot_code?: string | null; model_name?: string | null; variant?: string | null; model_group: number | null; srp: number | string | null; dealer_price: number | string | null; pdi_gas_pms?: number | string | null; door_handle?: number | string | null; commission?: number | string | null };
+type VehicleQualityRow = { id: string; lot_code?: string | null; model_name?: string | null; variant?: string | null; model_group: number | null; srp: number | string | null; dealer_price: number | string | null; pdi_gas_pms?: number | string | null; door_handle?: number | string | null; commission?: number | string | null; metadata?: any };
 type BankRateQualityRow = { id: string; bank_name: string; term_months: number; aor_percent: number | string | null; total_di_si_percent: number | string | null; is_available?: boolean; missing_fields?: string[] };
-type PreviewResult = { units: unknown[]; bankRates: unknown[]; insurance: unknown[]; cifs: unknown[]; rebates: unknown[]; issues: { level: string; sheet?: string; message: string }[] };
+type Issue = { level: string; sheet?: string; row?: number; field?: string; vehicle?: string; message: string; code?: string };
+type PreviewResult = { units: any[]; bankRates: any[]; insurance: any[]; cifs: any[]; rebates: any[]; issues: Issue[]; summary?: any };
 
 export function ReferenceDataAdmin() {
   const [file, setFile] = useState<File | null>(null);
@@ -22,6 +23,7 @@ export function ReferenceDataAdmin() {
   const [err, setErr] = useState<string | null>(null);
   const [versions, setVersions] = useState<Version[]>([]);
   const [quality, setQuality] = useState<{version: {name?: string} | null; vehicles: VehicleQualityRow[]; bankRates: BankRateQualityRow[] }|null>(null);
+  const [issueFilter, setIssueFilter] = useState<'all'|'error'|'warning'>('all');
 
   useEffect(() => {
     let alive = true;
@@ -29,18 +31,6 @@ export function ReferenceDataAdmin() {
     fetch("/api/costing/reference-quality").then(r=>r.json()).then((data)=>{ if(alive && !data.error) setQuality(data); }).catch(()=>{});
     return () => { alive = false; };
   }, []);
-
-  async function doPreview() {
-    if (!file) return;
-    setBusy("preview"); setErr(null); setMsg(null);
-    const fd = new FormData(); fd.append("workbook", file);
-    const res = await fetch("/api/costing/reference", { method: "POST", body: fd });
-    const data = await res.json();
-    setBusy("");
-    if (!res.ok) { setErr(data.error || "Preview failed"); return; }
-    setPreview(data.parsed);
-    setMsg(`Preview ready: ${data.parsed.units.length} units, ${data.parsed.bankRates.length} bank rates, ${data.parsed.insurance.length} insurance, ${data.parsed.cifs.length} CIF, ${data.parsed.rebates.length} rebates.`);
-  }
 
   async function loadVersions() {
     const res = await fetch("/api/costing/versions");
@@ -69,21 +59,52 @@ export function ReferenceDataAdmin() {
 
   async function doImport(publish: boolean) {
     if (!file) return;
+    if (publish) {
+      const ok = confirm('Publish this reference version? If some records are incomplete/unavailable, you will be asked to confirm excluding them (they will remain visible for admin correction but disabled for finalized costing).');
+      if (!ok) return;
+    }
     setBusy(publish ? "publish" : "draft"); setErr(null); setMsg(null);
     const fd = new FormData();
-    fd.append("workbook", file); fd.append("name", name); fd.append("effective_date", effectiveDate); fd.append("publish", String(publish));
-    const res = await fetch("/api/costing/import", { method: "POST", body: fd });
+    fd.append("workbook", file);
+    fd.append("name", name);
+    fd.append("effective_date", effectiveDate);
+    fd.append("publish", String(publish));
+    let res = await fetch("/api/costing/import", { method: "POST", body: fd });
+    let data = await res.json();
+    if (publish && res.status === 409 && data?.requiresConfirmation) {
+      const incomplete = Number(data?.summary?.incompleteUnits ?? data?.incompleteUnits?.length ?? 0);
+      const unavailable = Number(data?.summary?.unavailableBankRates ?? data?.unavailableBanks?.length ?? 0);
+      const ok2 = confirm(`Publish with exclusions?\n\nIncomplete/unavailable vehicles: ${incomplete}\nUnavailable bank-term rates: ${unavailable}\n\nThese records will remain in the version for admin review/correction but will be disabled for finalized costing. Valid records will publish.`);
+      if (!ok2) { setBusy(""); setErr(data.error || "Publish cancelled."); if (data.issues) setPreview((p)=>({ ...(p||{units:[],bankRates:[],insurance:[],cifs:[],rebates:[],issues:[]}), issues: data.issues, summary: data.summary })); return; }
+      const fd2 = new FormData();
+      fd2.append("workbook", file); fd2.append("name", name); fd2.append("effective_date", effectiveDate); fd2.append("publish", "true"); fd2.append("confirm_incomplete", "true");
+      res = await fetch("/api/costing/import", { method: "POST", body: fd2 });
+      data = await res.json();
+    }
+    setBusy("");
+    if (!res.ok) { setErr(data.error || "Import failed"); if (data.issues) setPreview((p)=>({ ...(p||{units:[],bankRates:[],insurance:[],cifs:[],rebates:[],issues:[]}), issues: data.issues, summary: data.summary })); return; }
+    const ex = data.excluded ? ` Excluded incomplete vehicles: ${data.excluded.incompleteUnits}; unavailable bank terms: ${data.excluded.unavailableBanks}.` : '';
+    setMsg(`Imported ${data.status} version. Units ${data.counts.units}, bank rates ${data.counts.bankRates}.${ex}`.trim());
+    setPreview(null);
+    await Promise.all([loadVersions(), loadQuality()]);
+  }
+
+  async function doPreview() {
+    if (!file) return;
+    setBusy("preview"); setErr(null); setMsg(null);
+    const fd = new FormData(); fd.append("workbook", file);
+    const res = await fetch("/api/costing/reference", { method: "POST", body: fd });
     const data = await res.json();
     setBusy("");
-    if (!res.ok) { setErr(data.error || "Import failed"); return; }
-    setMsg(`Imported ${publish ? "and published" : "as draft"}. Units ${data.counts.units}, bank rates ${data.counts.bankRates}, insurance ${data.counts.insurance}, CIF ${data.counts.cifs}, rebates ${data.counts.rebates}.`);
-    setPreview(null);
-    await loadVersions();
+    if (!res.ok) { setErr(data.error || "Preview failed"); return; }
+    const parsed = data.parsed as PreviewResult;
+    setPreview(parsed);
+    setMsg(`Parsed ${parsed.units.length} unit rows and ${parsed.bankRates.length} bank-rate rows.`);
   }
 
   async function versionAction(id: string, action: "publish"|"archive") {
-    setBusy(action+id); setErr(null); setMsg(null);
-    const res = await fetch("/api/costing/versions", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ id, action }) });
+    setBusy(`${action}:${id}`); setErr(null); setMsg(null);
+    const res = await fetch("/api/costing/versions", { method: "POST", headers: { "Content-Type":"application/json" }, body: JSON.stringify({ id, action }) });
     const data = await res.json();
     setBusy("");
     if (!res.ok) { setErr(data.error || "Action failed"); return; }
@@ -94,6 +115,12 @@ export function ReferenceDataAdmin() {
     errors: preview.issues.filter((i:any)=>i.level==="error").length,
     warnings: preview.issues.filter((i:any)=>i.level==="warning").length,
   } : null;
+  const summary = preview?.summary;
+  const filteredIssues = (preview?.issues || []).filter((i)=> issueFilter==='all' ? true : i.level===issueFilter);
+  const validUnits = (preview?.units||[]).filter((u:any)=>u.isAvailableForCosting).length;
+  const incompleteUnits = (preview?.units||[]).filter((u:any)=>!u.isAvailableForCosting).length;
+  const validBanks = (preview?.bankRates||[]).filter((b:any)=>b.isAvailable).length;
+  const unavailableBanks = (preview?.bankRates||[]).filter((b:any)=>!b.isAvailable).length;
 
   return (
     <Card>
@@ -115,7 +142,7 @@ export function ReferenceDataAdmin() {
         {err ? <p className="text-[12px] text-destructive">{err}</p> : null}
         {msg ? <p className="text-[12px] text-emerald-700 dark:text-emerald-300">{msg}</p> : null}
         {preview ? (
-          <div className="rounded-lg border p-3 text-[12px] space-y-2">
+          <div className="rounded-lg border p-3 text-[12px] space-y-3">
             <div className="font-medium">Preview summary</div>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <div>Units: <strong>{preview.units.length}</strong></div>
@@ -124,73 +151,95 @@ export function ReferenceDataAdmin() {
               <div>CIF: <strong>{preview.cifs.length}</strong></div>
               <div>Rebates: <strong>{preview.rebates.length}</strong></div>
             </div>
-            <div>Issues: <span className={issueCounts!.errors?"text-destructive":"text-muted-foreground"}>{issueCounts!.errors} errors</span>, <span className={issueCounts!.warnings?"text-amber-700":"text-muted-foreground"}>{issueCounts!.warnings} warnings</span></div>
-            {preview.issues?.length ? <ul className="max-h-40 overflow-auto list-disc pl-5 text-[11px] text-muted-foreground">{preview.issues.slice(0,40).map((i:any,idx:number)=><li key={idx} className={i.level==="error"?"text-destructive":""}>[{i.sheet}] {i.message}</li>)}</ul> : <div className="text-muted-foreground">No issues detected.</div>}
-            <div className="text-[11px] text-muted-foreground">Conflicting duplicates are flagged; identical duplicates are consolidated automatically. Missing bank rates are marked unavailable.</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>Valid vehicles: <strong>{summary?.validUnits ?? validUnits}</strong></div>
+              <div>Incomplete vehicles: <strong>{summary?.incompleteUnits ?? incompleteUnits}</strong></div>
+              <div>Valid bank terms: <strong>{summary?.validBankRates ?? validBanks}</strong></div>
+              <div>Unavailable bank terms: <strong>{summary?.unavailableBankRates ?? unavailableBanks}</strong></div>
+              <div>Auto-grouped: <strong>{summary?.autoGroupedUnits ?? 0}</strong></div>
+              <div>Missing group: <strong>{summary?.missingGroupUnits ?? 0}</strong></div>
+              <div>Consolidated duplicates: <strong>{summary?.consolidatedDuplicates ?? 0}</strong></div>
+              <div>Conflicts: <strong>{summary?.conflictingReferences ?? 0}</strong></div>
+            </div>
+            {issueCounts ? <div className="text-muted-foreground">Issues: {issueCounts.errors} errors, {issueCounts.warnings} warnings. Structural errors block import; incomplete/conflicting records can be reviewed in draft and excluded from publish only with confirmation.</div> : null}
+            <div className="flex items-center gap-2">
+              <Label className="text-[11px]">Issue filter</Label>
+              <select className="h-8 border rounded px-2 text-[11px] bg-background" value={issueFilter} onChange={(e)=>setIssueFilter(e.target.value as any)}>
+                <option value="all">All</option><option value="error">Errors</option><option value="warning">Warnings</option>
+              </select>
+            </div>
+            {filteredIssues.length > 0 ? (
+              <div className="max-h-56 overflow-auto rounded border">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-muted/40 sticky top-0"><tr><th className="p-1 text-left">Severity</th><th className="p-1 text-left">Sheet</th><th className="p-1 text-left">Row</th><th className="p-1 text-left">Vehicle/Bank</th><th className="p-1 text-left">Field</th><th className="p-1 text-left">Issue</th></tr></thead>
+                  <tbody>
+                    {filteredIssues.slice(0,300).map((i,idx)=> (
+                      <tr key={idx} className="border-t align-top">
+                        <td className="p-1">{i.level}</td><td className="p-1">{i.sheet || ""}</td><td className="p-1">{i.row ?? ""}</td><td className="p-1">{i.vehicle || ""}</td><td className="p-1">{i.field || ""}</td><td className="p-1">{i.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="text-emerald-700 dark:text-emerald-300">No issues found.</p>}
+            <p className="text-[11px] text-muted-foreground">Incomplete vehicles remain visible for admin correction and are disabled for finalized costing until SRP and dealer price are present. Bank terms missing AOR or DI+SI remain unavailable (explicit 0 is allowed).</p>
           </div>
         ) : null}
 
         <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2"><div className="text-[13px] font-medium">Reference data quality (incomplete/ambiguous mappings)</div><Button type="button" size="sm" variant="outline" onClick={()=>loadQuality()} disabled={!!busy}>Refresh</Button></div>
-        <p className="text-[11px] text-muted-foreground">Fix missing model group / SRP / dealer price / bank rates here. Bank-term rows are unavailable until both AOR and DI+SI are present (explicit 0 is allowed).</p>
-        <div className="grid gap-3 lg:grid-cols-2">
-          <div className="rounded-lg border p-2">
-            <div className="text-[12px] font-medium mb-2">Vehicles needing attention ({quality?.vehicles?.length ?? 0})</div>
-            <div className="max-h-56 overflow-auto space-y-2">
-              {(quality?.vehicles||[]).slice(0,30).map((v)=> (
-                <div key={v.id} className="grid grid-cols-6 gap-1 items-center text-[11px] border-b pb-1">
-                  <div className="col-span-2 truncate" title={v.variant||v.model_name || ''}>{v.variant || v.model_name} <span className="text-muted-foreground">{v.lot_code||''}</span></div>
-                  <select className="h-7 border rounded px-1" defaultValue={v.model_group ?? ''} onChange={(e)=>{ setQuality((q)=> q ? ({...q, vehicles: q.vehicles.map((x)=> x.id===v.id ? ({...x, model_group: e.target.value===''?null:Number(e.target.value)}) : x)}) : q); }}>
-                    <option value="">Group?</option><option value="1">1</option><option value="2">2</option>
-                  </select>
-                  <input className="h-7 border rounded px-1" defaultValue={v.srp ?? ''} placeholder="SRP" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, vehicles: q.vehicles.map((x)=> x.id===v.id ? ({...x, srp: val}) : x)}) : q); }} />
-                  <input className="h-7 border rounded px-1" defaultValue={v.dealer_price ?? ''} placeholder="Dealer" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, vehicles: q.vehicles.map((x)=> x.id===v.id ? ({...x, dealer_price: val}) : x)}) : q); }} />
-                  <button className="underline text-brand text-left" disabled={!!busy} onClick={()=>{ const row = quality?.vehicles.find((x)=>x.id===v.id); if (row) void saveVehicle(row); }}>Save</button>
+          <div className="text-[12px] font-medium">Reference versions</div>
+          {versions.length === 0 ? <p className="text-[12px] text-muted-foreground">No versions imported yet.</p> : (
+            <div className="space-y-1">
+              {versions.map((v) => (
+                <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-[12px]">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{v.name} <span className="text-muted-foreground">({v.status})</span></div>
+                    <div className="text-muted-foreground text-[11px]">{v.source_file_name || "—"} · effective {v.effective_date || "—"} · created {new Date(v.created_at).toLocaleString()}</div>
+                  </div>
+                  <div className="flex gap-1">
+                    {v.status !== "published" ? <Button size="sm" variant="outline" className="h-7 text-[11px]" disabled={!!busy} onClick={()=>versionAction(v.id,'publish')}>Publish</Button> : null}
+                    {v.status !== "archived" ? <Button size="sm" variant="outline" className="h-7 text-[11px]" disabled={!!busy} onClick={()=>versionAction(v.id,'archive')}>Archive</Button> : null}
+                  </div>
                 </div>
               ))}
-              {(quality?.vehicles||[]).length===0 ? <div className="text-[11px] text-muted-foreground">No incomplete vehicle mappings detected.</div> : null}
             </div>
-          </div>
-          <div className="rounded-lg border p-2">
-            <div className="text-[12px] font-medium mb-2">Bank rates missing/unavailable ({quality?.bankRates?.length ?? 0})</div>
-            <div className="max-h-56 overflow-auto space-y-2">
-              {(quality?.bankRates||[]).slice(0,40).map((r)=> (
-                <div key={r.id} className="grid grid-cols-6 gap-1 items-center text-[11px] border-b pb-1">
-                  <div className="col-span-2 truncate">{r.bank_name} {r.term_months}m</div>
-                  <input className="h-7 border rounded px-1" defaultValue={r.aor_percent ?? ''} placeholder="AOR (decimal)" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, bankRates: q.bankRates.map((x)=> x.id===r.id ? ({...x, aor_percent: val}) : x)}) : q); }} />
-                  <input className="h-7 border rounded px-1" defaultValue={r.total_di_si_percent ?? ''} placeholder="DI+SI (decimal)" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, bankRates: q.bankRates.map((x)=> x.id===r.id ? ({...x, total_di_si_percent: val}) : x)}) : q); }} />
-                  <div className="text-muted-foreground">{(r.missing_fields||[]).join(',')|| (r.is_available?'ok':'missing')}</div>
-                  <button className="underline text-brand text-left" disabled={!!busy} onClick={()=>{ const row = quality?.bankRates.find((x)=>x.id===r.id); if (row) void saveBankRate(row); }}>Save</button>
-                </div>
-              ))}
-              {(quality?.bankRates||[]).length===0 ? <div className="text-[11px] text-muted-foreground">No missing bank rates.</div> : null}
-            </div>
-          </div>
+          )}
         </div>
-      </div>
 
-      <div className="space-y-2">
-          <div className="text-[13px] font-medium">Reference versions</div>
-          <div className="overflow-auto">
-            <table className="w-full text-[12px]">
-              <thead><tr className="text-left text-muted-foreground border-b"><th className="py-1 pr-2">Name</th><th className="py-1 pr-2">Status</th><th className="py-1 pr-2">Effective</th><th className="py-1 pr-2">Source</th><th className="py-1 pr-2">Actions</th></tr></thead>
-              <tbody>
-                {versions.map(v => (
-                  <tr key={v.id} className="border-b last:border-0">
-                    <td className="py-1 pr-2">{v.name}</td>
-                    <td className="py-1 pr-2">{v.status}</td>
-                    <td className="py-1 pr-2">{v.effective_date || "—"}</td>
-                    <td className="py-1 pr-2 max-w-[220px] truncate">{v.source_file_name || "—"}</td>
-                    <td className="py-1 pr-2 flex gap-2">
-                      {v.status !== "published" ? <button className="underline text-brand" disabled={!!busy} onClick={()=>versionAction(v.id,"publish")}>Publish</button> : <span className="text-emerald-700">Published</span>}
-                      {v.status !== "archived" ? <button className="underline text-muted-foreground" disabled={!!busy} onClick={()=>versionAction(v.id,"archive")}>Archive</button> : null}
-                    </td>
-                  </tr>
+        <div className="space-y-2">
+          <div className="text-[12px] font-medium">Reference data corrections (latest draft/published version)</div>
+          {!quality?.version ? <p className="text-[12px] text-muted-foreground">No draft/published version found.</p> : (
+            <div className="space-y-3">
+              <p className="text-[11px] text-muted-foreground">Editing: {quality.version.name}. Fix missing model groups, SRP/dealer prices, or bank rates here; corrections are saved to the version and used after publish.</p>
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium">Vehicles needing review</div>
+                {(quality?.vehicles||[]).length === 0 ? <p className="text-[11px] text-muted-foreground">No vehicle issues.</p> : (quality?.vehicles||[]).slice(0,50).map((v)=> (
+                  <div key={v.id} className="grid grid-cols-2 md:grid-cols-7 gap-1 items-center text-[11px] border-b pb-1">
+                    <div className="md:col-span-2 truncate" title={v.variant||v.model_name || ''}>{v.variant || v.model_name} <span className="text-muted-foreground">{v.lot_code||''}</span></div>
+                    <select className="h-7 border rounded px-1 bg-background" defaultValue={v.model_group ?? ''} onChange={(e)=>{ setQuality((q)=> q ? ({...q, vehicles: q.vehicles.map((x)=> x.id===v.id ? ({...x, model_group: e.target.value===''?null:Number(e.target.value)}) : x)}) : q); }}>
+                      <option value="">Group?</option><option value="1">1</option><option value="2">2</option>
+                    </select>
+                    <input className="h-7 border rounded px-1 bg-background" defaultValue={v.srp ?? ''} placeholder="SRP" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, vehicles: q.vehicles.map((x)=> x.id===v.id ? ({...x, srp: val}) : x)}) : q); }} />
+                    <input className="h-7 border rounded px-1 bg-background" defaultValue={v.dealer_price ?? ''} placeholder="Dealer" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, vehicles: q.vehicles.map((x)=> x.id===v.id ? ({...x, dealer_price: val}) : x)}) : q); }} />
+                    <input className="h-7 border rounded px-1 bg-background" defaultValue={v.commission ?? ''} placeholder="Commission" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, vehicles: q.vehicles.map((x)=> x.id===v.id ? ({...x, commission: val}) : x)}) : q); }} />
+                    <button className="underline text-brand text-left" disabled={!!busy} onClick={()=>{ const row = quality?.vehicles.find((x)=>x.id===v.id); if (row) void saveVehicle(row); }}>Save</button>
+                  </div>
                 ))}
-                {versions.length===0 ? <tr><td colSpan={5} className="py-2 text-muted-foreground">No versions yet (migration 0009 must be applied first).</td></tr> : null}
-              </tbody>
-            </table>
-          </div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium">Bank rates needing review</div>
+                {(quality?.bankRates||[]).length === 0 ? <p className="text-[11px] text-muted-foreground">No bank-rate issues.</p> : (quality?.bankRates||[]).slice(0,60).map((r)=> (
+                  <div key={r.id} className="grid grid-cols-2 md:grid-cols-6 gap-1 items-center text-[11px] border-b pb-1">
+                    <div className="md:col-span-2 truncate">{r.bank_name} {r.term_months}m</div>
+                    <input className="h-7 border rounded px-1 bg-background" defaultValue={r.aor_percent ?? ''} placeholder="AOR (decimal)" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, bankRates: q.bankRates.map((x)=> x.id===r.id ? ({...x, aor_percent: val}) : x)}) : q); }} />
+                    <input className="h-7 border rounded px-1 bg-background" defaultValue={r.total_di_si_percent ?? ''} placeholder="DI+SI (decimal)" onChange={e=>{ const val=e.target.value; setQuality((q)=> q ? ({...q, bankRates: q.bankRates.map((x)=> x.id===r.id ? ({...x, total_di_si_percent: val}) : x)}) : q); }} />
+                    <div className="text-muted-foreground">{(r.missing_fields||[]).join(',')|| (r.is_available?'ok':'missing')}</div>
+                    <button className="underline text-brand text-left" disabled={!!busy} onClick={()=>{ const row = quality?.bankRates.find((x)=>x.id===r.id); if (row) void saveBankRate(row); }}>Save</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>
