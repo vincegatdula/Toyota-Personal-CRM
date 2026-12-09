@@ -57,7 +57,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
   const totalPrice = type === "cash" ? cashTotals.netCashOut : Math.max(0, Number(unitPrice||0) - Number(discountAmount||0));
   const financingTotals = useMemo(() => computeFinancingQuotationTotals({ grossCashOut: Number(totalDp || 0), insuranceText }), [totalDp, insuranceText]);
   const financingInsurance = financingTotals.insurance;
-  const financingInsuranceDeduction = financingTotals.insuranceDeduction;
+  const financingInsuranceDeduction = financingTotals.insuranceAmount;
   const financingNetCashOut = financingTotals.netCashOut;
   const financingInsuranceExceedsCashOut = financingTotals.insuranceExceedsCashOut;
   const vehicles = useMemo(() => ((refs?.vehicles ?? []) as RefVehicle[]).filter((v:any)=> (v.metadata?.is_available_for_costing !== false) && v.srp != null && v.dealer_price != null), [refs]);
@@ -214,12 +214,11 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
             {type === 'cash' ? (<>
               <div className="space-y-1"><Label>LTO years</Label><Input type="number" value={ltoYears} onChange={e=>setLtoYears(e.target.value)} /></div>
               <div className="space-y-1"><Label>LTO amount</Label><Input type="number" value={ltoAmount} onChange={e=>setLtoAmount(e.target.value)} /></div>
-              <div className="space-y-1 sm:col-span-2"><Label>Insurance (text or amount)</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. c/o MAA or 13,061" />
+              <div className="space-y-1 sm:col-span-2"><Label>Insurance</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. c/o MAA or 13,061" />
                 <div className="text-[11px] text-muted-foreground">
                   {parseInsuranceInput(insuranceText).kind === 'amount'
-                    ? 'Numeric amount detected: will be deducted from total cash-out once.'
-                    : 'Text entry: no cash-out deduction.'}
-                  {type==='cash' && cashTotals.insuranceExceedsCashOut ? <span className="ml-2 text-amber-700">Insurance amount exceeds calculated cash-out.</span> : null}
+                    ? 'Numeric amount detected: will be added to total cash-out once.'
+                    : 'Text entry: no cash-out adjustment.'}
                 </div>
               </div>
             </>) : (<>
@@ -229,11 +228,11 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
               <div className="space-y-1"><Label>Term (months)</Label><Input type="number" value={termMonths} onChange={e=>setTermMonths(e.target.value)} /></div>
               <div className="space-y-1"><Label>Monthly amortization</Label><Input type="number" value={monthlyAmort} onChange={e=>setMonthlyAmort(e.target.value)} /></div>
               <div className="space-y-1"><Label>LTO/Insurance/Bank fees text</Label><Input value={ltoText} onChange={e=>setLtoText(e.target.value)} /></div>
-              <div className="space-y-1 sm:col-span-2"><Label>Insurance (text or amount)</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. c/o MAA or 13,061" />
+              <div className="space-y-1 sm:col-span-2"><Label>Insurance</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. c/o MAA or 13,061" />
                 <div className="text-[11px] text-muted-foreground">
                   {financingInsurance.kind === 'amount'
                     ? 'Numeric amount detected: will be deducted from total down payment/cash-out once (after existing cash-out).'
-                    : 'Text entry: no cash-out deduction.'}
+                    : 'Text entry: no cash-out adjustment.'}
                   {financingInsuranceExceedsCashOut ? <span className="ml-2 text-amber-700">Insurance amount exceeds calculated cash-out.</span> : null}
                 </div>
               </div>
@@ -265,9 +264,8 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
               {type==='cash' ? (<>
                 <div className="flex justify-between"><span>{ltoYears} YRS LTO REG:</span><span>PHP {peso(Number(ltoAmount||0))}</span></div>
                 <div className="flex justify-between"><span>DISCOUNT:</span><span>({peso(Number(discountAmount||0))})</span></div>
-                <div className="flex justify-between"><span>COMPREHENSIVE INSURANCE{cashTotals.insurance.kind==='amount' ? ' (deduction)' : ''}:</span><span>{cashTotals.insurance.kind==='amount' ? `- PHP ${peso(cashTotals.insuranceDeduction)}` : (insuranceText || '—')}</span></div>
+                <div className="flex justify-between"><span>COMPREHENSIVE INSURANCE{cashTotals.insurance.kind==='amount' ? ' (added)' : ''}:</span><span>{cashTotals.insurance.kind==='amount' ? `PHP ${peso(cashTotals.insuranceAmount)}` : (insuranceText || '—')}</span></div>
                 <div className="flex justify-between font-semibold border-t pt-1"><span>TOTAL CASH-OUT:</span><span>PHP {peso(totalPrice)}</span></div>
-                {cashTotals.insuranceExceedsCashOut ? <div className="text-amber-700 text-[11px]">Warning: insurance amount exceeds calculated cash-out.</div> : null}
               </>) : (<>
                 <div className="flex justify-between"><span>{dpPercent}% DOWN PAYMENT:</span><span>PHP {peso(Number(dpAmount||0))}</span></div>
                 <div className="flex justify-between"><span>LTO REGISTRATION:</span><span>{ltoText}</span></div>

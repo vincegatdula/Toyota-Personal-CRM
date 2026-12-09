@@ -36,7 +36,9 @@ export async function POST(req: Request) {
     });
     const insuranceParsed = parseInsuranceInput(body.insurance_text);
     const insuranceDisplay = insuranceParsed.kind === "amount"
-      ? `- PHP ${peso(Number(insuranceParsed.amount || 0))}`
+      ? (type === "cash"
+        ? `PHP ${peso(Number(insuranceParsed.amount || 0))}`
+        : `- PHP ${peso(Number(insuranceParsed.amount || 0))}`)
       : String(body.insurance_text || (type === "cash" ? "c/o MAA" : (body.lto_text || "F R E E")));
     const cashTotal = type === "cash" ? cashTotals.netCashOut : Number(body.total_price ?? 0);
     const financingTotalDp = finTotals.netCashOut;

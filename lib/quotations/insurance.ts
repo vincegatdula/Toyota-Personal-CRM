@@ -41,21 +41,21 @@ export function computeCashQuotationTotals(args: {
   const discountAmount = Number(args.discountAmount || 0);
   const ltoAmount = Number(args.ltoAmount || 0);
   const insurance = parseInsuranceInput(args.insuranceText);
-  const insuranceDeduction = insurance.kind === "amount" ? Number(insurance.amount || 0) : 0;
+  const insuranceAmount = insurance.kind === "amount" ? Number(insurance.amount || 0) : 0;
+  // Cash quotation: numeric insurance is ADDED to existing total cash-out.
   const grossTotal = unitPrice - discountAmount + ltoAmount;
-  const netCashOut = grossTotal - insuranceDeduction;
+  const netCashOut = grossTotal + insuranceAmount;
   return {
     unitPrice,
     discountAmount,
     ltoAmount,
     grossTotal,
     insurance,
-    insuranceDeduction,
+    insuranceAmount,
     netCashOut,
-    insuranceExceedsCashOut: insurance.kind === "amount" && insuranceDeduction > grossTotal,
+    insuranceExceedsCashOut: false,
   };
 }
-
 
 export function computeFinancingQuotationTotals(args: {
   grossCashOut: number;
@@ -63,13 +63,14 @@ export function computeFinancingQuotationTotals(args: {
 }) {
   const grossCashOut = Number(args.grossCashOut || 0);
   const insurance = parseInsuranceInput(args.insuranceText);
-  const insuranceDeduction = insurance.kind === "amount" ? Number(insurance.amount || 0) : 0;
-  const netCashOut = grossCashOut - insuranceDeduction;
+  const insuranceAmount = insurance.kind === "amount" ? Number(insurance.amount || 0) : 0;
+  // Financing quotation: numeric insurance is DEDUCTED from existing calculated cash-out/downpayment.
+  const netCashOut = grossCashOut - insuranceAmount;
   return {
     grossCashOut,
     insurance,
-    insuranceDeduction,
+    insuranceAmount,
     netCashOut,
-    insuranceExceedsCashOut: insurance.kind === "amount" && insuranceDeduction > grossCashOut,
+    insuranceExceedsCashOut: insurance.kind === "amount" && insuranceAmount > grossCashOut,
   };
 }

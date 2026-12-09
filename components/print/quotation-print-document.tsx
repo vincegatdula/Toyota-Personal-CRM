@@ -47,11 +47,11 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
     ltoAmount: Number(p.lto_amount || 0),
     insuranceText: p.insurance_text,
   });
-  const cashInsuranceDisplay = cash.insurance.kind === "amount" ? `- PHP ${peso(cash.insuranceDeduction)}` : (p.insurance_text || "c/o MAA");
-  const cashInsuranceLabel = cash.insurance.kind === "amount" ? "COMPREHENSIVE INSURANCE (DEDUCTION)" : "COMPREHENSIVE INSURANCE";
+  const cashInsuranceDisplay = cash.insurance.kind === "amount" ? `PHP ${peso(cash.insuranceAmount)}` : (p.insurance_text || "c/o MAA");
+  const cashInsuranceLabel = cash.insurance.kind === "amount" ? "COMPREHENSIVE INSURANCE (ADDED)" : "COMPREHENSIVE INSURANCE";
   const cashTotal = cash.netCashOut;
   const fin = computeFinancingQuotationTotals({ grossCashOut: Number(p.total_dp || 0), insuranceText: p.insurance_text });
-  const finInsuranceDisplay = fin.insurance.kind === "amount" ? `- PHP ${peso(fin.insuranceDeduction)}` : (p.insurance_text || p.lto_text || "F R E E");
+  const finInsuranceDisplay = fin.insurance.kind === "amount" ? `- PHP ${peso(fin.insuranceAmount)}` : (p.insurance_text || p.lto_text || "F R E E");
   const finInsuranceLabel = fin.insurance.kind === "amount" ? "1YR COMPREHENSIVE INSURANCE w/ TPL (DEDUCTION)" : "1YR COMPREHENSIVE INSURANCE w/ TPL";
   const finTotalDp = fin.netCashOut;
   return (
