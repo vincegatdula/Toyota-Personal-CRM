@@ -18,8 +18,9 @@ export default function QuotationPrintPage() {
     (async () => {
       try {
         if (draftKey) {
-          const raw = sessionStorage.getItem(draftKey);
+          const raw = localStorage.getItem(draftKey);
           if (!raw) throw new Error("Draft quotation not found. Please click Print / Save as PDF again.");
+          try { localStorage.removeItem(draftKey); } catch {}
           setPayload(JSON.parse(raw));
           return;
         }

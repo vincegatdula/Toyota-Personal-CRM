@@ -77,7 +77,7 @@ export function CostingPrintDocument(props: {
               <tr><td className="b">Suggested Retail Price (A)</td><td className="r">{peso(i.srp)}</td></tr>
               <tr><td>Dealer Price</td><td className="r">{peso(i.dealerPrice)}</td></tr>
               <tr><td className="b">Gross Margin (G)</td><td className="r b">{peso(r.grossMargin)}</td></tr>
-              <tr><td>TOYOTA INSURE SUBSIDY</td><td className="r">{peso(i.toyotaInsureSubsidy)}</td></tr>
+              <tr><td>TOYOTA INSURE SUBSIDY (c/o TMP)</td><td className="r">{peso(i.toyotaInsureSubsidy)}</td></tr>
               <tr><td>3S REBATE (TMP)</td><td className="r">{peso(i.tmpRebate)}</td></tr>
               <tr><td>DEALER INCENTIVE</td><td className="r">{peso(i.additionalRebate)}</td></tr>
               <tr><td>CUSTOMER INCENTIVE FUND (MKTG SUPPORT)</td><td className="r">{peso(i.cmyCashPromo)}</td></tr>
@@ -112,7 +112,7 @@ export function CostingPrintDocument(props: {
               {freebies.map((f) => (
                 <tr key={f.label}><td>{f.label}</td><td className="r">{peso(f.free)}</td><td className="r">{peso(f.paid)}</td></tr>
               ))}
-              <tr><td>Insurance</td><td className="r">{peso(i.insurance)}</td><td className="r"></td></tr>
+              <tr><td>Insurance c/o Dealer (free to client)</td><td className="r">{peso(i.insurance)}</td><td className="r">{peso(i.insurancePaid || 0)}</td></tr>
               <tr className="section"><td className="b">Total</td><td className="r b">{peso(freebiesTotal)}</td><td className="r b">{peso(i.paidAccessories)}</td></tr>
               <tr><td>Cost of Money</td><td className="r" colSpan={2}>{peso(i.costOfMoney)}</td></tr>
               <tr><td>Total Freebies Expenses</td><td className="r b" colSpan={2}>{peso(freebiesTotal + i.costOfMoney)}</td></tr>

@@ -38,6 +38,7 @@ export function normalizeCostingInputForSave(input: any, ruleConfig: CostingRule
     toyotaInsureSubsidy: Number(raw.toyotaInsureSubsidy ?? 0),
     lto: Number(raw.lto ?? 0),
     insurance: Number(raw.insurance ?? 0),
+    insurancePaid: Number(raw.insurancePaid ?? 0),
     tint: Number(raw.tint ?? 0),
     fullWindshield: Number(raw.fullWindshield ?? 0),
     seatCover: Number(raw.seatCover ?? 0),

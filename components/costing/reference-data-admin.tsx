@@ -22,7 +22,7 @@ type CostingRules = {
 
 const DEFAULT_RULES: CostingRules = {
   defaultBankName: 'TFSPH', defaultTermMonths: 60, defaultCostingType: 'regular', defaultTargetUnitIncomePercent: 0.0126, defaultDealerDiscountMode: 'automatic',
-  cmfRules: [{ bankName:'TFSPH', mode:'formula', amountFinancedFactor:0.0075, fixedCharge:5500, pcSurcharge:5000, label:'TFS: AF × 0.75% + 5,500 (+5,000 PC)' }],
+  cmfRules: [{ bankName:'TFSPH', mode:'formula', amountFinancedFactor:0.0075, fixedCharge:5500, pcSurcharge:-500, label:'TFS Regular: AF×0.75%+5,500 | PC: AF×0.75%+5,000' }],
   pcNetDiRule: null,
 };
 
@@ -278,12 +278,12 @@ export function ReferenceDataAdmin() {
           </div>
           <div className="rounded-md border p-3 space-y-2">
             <div className="text-[11px] font-medium">TFS CMF formula (verified)</div>
-            <div className="text-[11px] text-muted-foreground">Regular: AF × 0.75% + 5,500. PC: AF × 0.75% + 5,500 + 5,000. Applied only when selected bank matches configured bank name.</div>
+            <div className="text-[11px] text-muted-foreground">Regular: AF × 0.75% + 5,500. Package Com (PC): AF × 0.75% + 5,000 (and Commission/SI = 0). Applied only when selected bank matches configured bank name.</div>
             <div className="grid gap-2 sm:grid-cols-4">
-              <div className="space-y-1"><Label>Bank name match</Label><Input value={rules.cmfRules[0]?.bankName || 'TFSPH'} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{mode:'formula',amountFinancedFactor:0.0075,fixedCharge:5500,pcSurcharge:5000}), bankName:e.target.value}; return {...r, cmfRules:next}; })} /></div>
+              <div className="space-y-1"><Label>Bank name match</Label><Input value={rules.cmfRules[0]?.bankName || 'TFSPH'} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{mode:'formula',amountFinancedFactor:0.0075,fixedCharge:5500,pcSurcharge:-500}), bankName:e.target.value}; return {...r, cmfRules:next}; })} /></div>
               <div className="space-y-1"><Label>AF factor</Label><Input type="number" step="0.0001" value={String(rules.cmfRules[0]?.amountFinancedFactor ?? 0.0075)} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{bankName:'TFSPH',mode:'formula'}), mode:'formula', amountFinancedFactor:Number(e.target.value)}; return {...r, cmfRules:next}; })} /></div>
               <div className="space-y-1"><Label>Fixed charge</Label><Input type="number" value={String(rules.cmfRules[0]?.fixedCharge ?? 5500)} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{bankName:'TFSPH',mode:'formula'}), mode:'formula', fixedCharge:Number(e.target.value)}; return {...r, cmfRules:next}; })} /></div>
-              <div className="space-y-1"><Label>PC surcharge</Label><Input type="number" value={String(rules.cmfRules[0]?.pcSurcharge ?? 5000)} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{bankName:'TFSPH',mode:'formula'}), mode:'formula', pcSurcharge:Number(e.target.value)}; return {...r, cmfRules:next}; })} /></div>
+              <div className="space-y-1"><Label>PC surcharge (vs regular)</Label><Input type="number" value={String(rules.cmfRules[0]?.pcSurcharge ?? -500)} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{bankName:'TFSPH',mode:'formula'}), mode:'formula', pcSurcharge:Number(e.target.value)}; return {...r, cmfRules:next}; })} /></div>
             </div>
           </div>
           <div className="rounded-md border p-3 space-y-2">

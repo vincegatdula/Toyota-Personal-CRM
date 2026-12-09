@@ -166,7 +166,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
 
   function printQuotation() {
     const key = `quotation-print:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-    sessionStorage.setItem(key, JSON.stringify(payload()));
+    localStorage.setItem(key, JSON.stringify(payload()));
     window.open(`/print/quotation?draftKey=${encodeURIComponent(key)}&autoprint=1`, '_blank', 'noopener,noreferrer');
   }
 

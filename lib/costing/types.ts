@@ -47,6 +47,7 @@ export interface CostingInputs {
   toyotaInsureSubsidy: number;
   lto: number;
   insurance: number;
+  insurancePaid: number;
   tint: number;
   fullWindshield: number;
   seatCover: number;

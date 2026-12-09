@@ -61,6 +61,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
   const [toyotaInsureSubsidy, setToyotaInsureSubsidy] = useState("0");
   const [lto, setLto] = useState("0");
   const [insurance, setInsurance] = useState("0");
+  const [insurancePaid, setInsurancePaid] = useState("0");
   const [dealerInsExpense, setDealerInsExpense] = useState("0");
   const [tint, setTint] = useState("0");
   const [fws, setFws] = useState("0");
@@ -202,6 +203,8 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     setSrp("0");
     setDealerPrice("0");
     setLto("0");
+    setInsurance("0");
+    setInsurancePaid("0");
     setTint("0");
     setFws("0");
     setSeatCover("0");
@@ -347,7 +350,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     cmyCashPromo: n(cif),
     tmpRebate: n(tmpRebate),
     toyotaInsureSubsidy: n(toyotaInsureSubsidy),
-    lto: n(lto), insurance: n(insurance),
+    lto: n(lto), insurance: n(insurance), insurancePaid: n(insurancePaid),
     tint: n(tint), fullWindshield: n(fws), seatCover: n(seatCover),
     ewd: n(ewd), doorHandleFreebies: 0, pdiGasPms: n(pdi),
     businessTax: 0, costOfMoney: 0,
@@ -363,7 +366,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     cmfMode,
     cmfManualOverride: cmfMode === 'manual' && cmfManual.trim() !== '' ? n(cmfManual) : null,
     ruleConfig,
-  }), [vehicleName,group,srp,dealerPrice,dp,term,aor,diSi,aorMissing,diSiMissing,si,commission,dealerDiscount,additionalRebate,additionalDiscount,cif,tmpRebate,toyotaInsureSubsidy,lto,insurance,tint,fws,seatCover,ewd,doaf,ew,pdi,dealerInsExpense,paidAccessories,mode,target,customerName,bankName,costingType,cmfMode,cmfManual,ruleConfig,effectiveCmfDisplay]);
+  }), [vehicleName,group,srp,dealerPrice,dp,term,aor,diSi,aorMissing,diSiMissing,si,commission,dealerDiscount,additionalRebate,additionalDiscount,cif,tmpRebate,toyotaInsureSubsidy,lto,insurance,insurancePaid,tint,fws,seatCover,ewd,doaf,ew,pdi,dealerInsExpense,paidAccessories,mode,target,customerName,bankName,costingType,cmfMode,cmfManual,ruleConfig,effectiveCmfDisplay]);
 
   const selectedBankRate = (refs?.bankRates||[]).find((r:any)=>r.bank_name===bankName && Number(r.term_months)===Number(term));
   const srpNum = n(srp); const dealerPriceNum = n(dealerPrice);
@@ -472,7 +475,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
       input,
       result,
     };
-    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    localStorage.setItem(key, JSON.stringify(snapshot));
     window.open(`/print/costing?draftKey=${encodeURIComponent(key)}&autoprint=1`, '_blank', 'noopener,noreferrer');
   }
 
@@ -609,7 +612,8 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
               <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Accessories & Freebies (reference-backed)</div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1"><Label>LTO</Label><Input type="number" value={lto} onChange={e=>setLto(e.target.value)} /></div>
-                <div className="space-y-1"><Label>Insurance (free/cost)</Label><Input type="number" value={insurance} onChange={e=>setInsurance(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Insurance (FREE to client)</Label><Input type="number" value={insurance} onChange={e=>setInsurance(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Insurance (PAID by client)</Label><Input type="number" value={insurancePaid} onChange={e=>setInsurancePaid(e.target.value)} /></div>
                 <div className="space-y-1"><Label>Tint</Label><Input type="number" value={tint} onChange={e=>setTint(e.target.value)} /></div>
                 <div className="space-y-1"><Label>Full windshield tint</Label><Input type="number" value={fws} onChange={e=>setFws(e.target.value)} /></div>
                 <div className="space-y-1"><Label>Seat cover</Label><Input type="number" value={seatCover} onChange={e=>setSeatCover(e.target.value)} /></div>

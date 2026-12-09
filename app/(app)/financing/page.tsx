@@ -81,6 +81,7 @@ export default async function FinancingPage({ searchParams }: { searchParams: Pr
         <FilterField label="Status"><Select name="status" defaultValue={filters.status ?? ""} className="h-10 w-full sm:min-w-36">
           <option value="">All statuses</option>
           <option value="pending">Pending / in progress</option>
+          <option value="lost">Lost prospect (historical)</option>
           {(statuses.length ? statuses : FINANCING_STATUS_FALLBACK).map((status) => (<option key={status} value={status}>{status}</option>))}
         </Select></FilterField>
         <FilterField label="Bank"><Select name="bank" defaultValue={filters.bank ?? ""} className="h-10 w-full sm:min-w-36">
@@ -127,7 +128,12 @@ export default async function FinancingPage({ searchParams }: { searchParams: Pr
                     <span className="block">{row.bank || "—"}</span>
                     <span className="block max-w-[220px] truncate text-[10px] text-muted-foreground">{row.preferred_model || "No model"}</span>
                   </TableCell>
-                  <TableCell><FinancingBadge status={row.application_status} /></TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <FinancingBadge status={row.application_status} />
+                      {((row as { lead_is_lost?: boolean }).lead_is_lost) ? <Badge tone="red">Lost prospect</Badge> : null}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <span className="block">{formatDate(row.date_approval)}</span>
                     <span className="block text-[10px] text-muted-foreground">DP {formatApprovedDp(row.approved_dp)}</span>

@@ -31,6 +31,7 @@ function normalizeInput(input: any, ruleConfig: any): CostingInputs {
     toyotaInsureSubsidy: Number(raw.toyotaInsureSubsidy ?? 0),
     lto: Number(raw.lto ?? 0),
     insurance: Number(raw.insurance ?? 0),
+    insurancePaid: Number(raw.insurancePaid ?? 0),
     tint: Number(raw.tint ?? 0),
     fullWindshield: Number(raw.fullWindshield ?? 0),
     seatCover: Number(raw.seatCover ?? 0),
@@ -72,8 +73,9 @@ export default function CostingPrintPage() {
     (async () => {
       try {
         if (draftKey) {
-          const raw = sessionStorage.getItem(draftKey);
+          const raw = localStorage.getItem(draftKey);
           if (!raw) throw new Error("Draft costing not found. Please click Print / Save as PDF again.");
+          try { localStorage.removeItem(draftKey); } catch {}
           const decoded = JSON.parse(raw);
           const config = normalizeCostingRuleConfig(decoded.ruleConfig || decoded.input?.ruleConfigSnapshot || DEFAULT_COSTING_RULE_CONFIG);
           const normalized = normalizeInput(decoded.input || {}, config);

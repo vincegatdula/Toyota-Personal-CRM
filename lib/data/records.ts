@@ -64,23 +64,25 @@ async function leadMatchingIds(
   return (data ?? []).map((row) => row.id);
 }
 
+type LeadMeta = LeadName & { pipeline_status: string | null; lost_at: string | null; is_archived: boolean };
+
 async function nameMap(
   supabase: Awaited<ReturnType<typeof getAuthContext>>["supabase"],
   ownerId: string | null,
   leadIds: string[],
-): Promise<Map<string, LeadName>> {
+): Promise<Map<string, LeadMeta>> {
   const ids = [...new Set(leadIds.filter(Boolean))];
   if (!ids.length) return new Map();
   let query = supabase
     .from("leads")
-    .select("id, prospect_name, lead_code")
+    .select("id, prospect_name, lead_code, pipeline_status, lost_at, is_archived")
     .in("id", ids);
   if (ownerId) query = query.eq("owner_id", ownerId);
   const { data } = await query;
   return new Map(
-    (data ?? []).map((row) => [
+    (data ?? []).map((row: { id: string; prospect_name: string; lead_code: string; pipeline_status: string | null; lost_at: string | null; is_archived: boolean }) => [
       row.id,
-      { prospect_name: row.prospect_name, lead_code: row.lead_code },
+      { prospect_name: row.prospect_name, lead_code: row.lead_code, pipeline_status: row.pipeline_status ?? null, lost_at: row.lost_at ?? null, is_archived: !!row.is_archived },
     ]),
   );
 }
@@ -118,12 +120,25 @@ export async function listFinancing(
       "Pending documents",
       "Pending unit",
     ]);
-  } else if (filters.status) {
+  } else if (filters.status && filters.status !== "lost") {
     query = query.eq("application_status", filters.status);
   }
   if (filters.bank) query = query.eq("bank", filters.bank);
   if (filters.from) query = query.gte("date_submitted", filters.from);
   if (filters.to) query = query.lte("date_submitted", filters.to);
+
+  // Hide applications whose prospect is currently Lost from the normal Financing view.
+  // Historical data remains in DB and is visible from prospect history / reports logic as appropriate.
+  const { data: lostLeadRows } = await (context.isAdmin ? supabase.from("leads").select("id").eq("pipeline_status", "Lost") : supabase.from("leads").select("id").eq("owner_id", user.id).eq("pipeline_status", "Lost"));
+  const lostLeadIds = (lostLeadRows ?? []).map((r: { id: string }) => r.id).filter(Boolean);
+  const showLost = filters.status === "lost";
+  if (showLost) {
+    if (lostLeadIds.length) query = query.in("lead_id", lostLeadIds);
+    else return { rows: [], count: 0, page, pageSize };
+  } else if (lostLeadIds.length) {
+    // PostgREST in() expects quoted list for UUIDs; use not in filter via or/negated in workaround.
+    query = query.not("lead_id", "in", `(${lostLeadIds.join(",")})`);
+  }
 
   const { data, count, error } = await query
     .order("date_submitted", { ascending: false, nullsFirst: false })
@@ -136,10 +151,15 @@ export async function listFinancing(
     context.isAdmin ? null : user.id,
     (data ?? []).map((row) => row.lead_id),
   );
-  const rows = (data ?? []).map((row) => ({
-    ...row,
-    ...(names.get(row.lead_id) ?? { prospect_name: "Unknown prospect", lead_code: "—" }),
-  }));
+  const rows = (data ?? []).map((row) => {
+    const meta = names.get(row.lead_id);
+    return {
+      ...row,
+      ...(meta ?? { prospect_name: "Unknown prospect", lead_code: "—" }),
+      lead_pipeline_status: meta?.pipeline_status ?? null,
+      lead_is_lost: (meta?.pipeline_status ?? null) === "Lost",
+    };
+  });
   return { rows, count: count ?? 0, page, pageSize };
 }
 

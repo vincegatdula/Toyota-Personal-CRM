@@ -45,6 +45,15 @@ export async function getAlertSummary(): Promise<AlertSummary> {
   const scope = <T extends { eq: (column: string, value: string) => T }>(query: T) =>
     context.isAdmin ? query : query.eq("owner_id", user.id);
 
+  const { data: lostLeadRows } = await scope(
+    supabase.from("leads").select("id").eq("pipeline_status", "Lost"),
+  );
+  const lostLeadIds = ((lostLeadRows ?? []) as Array<{id:string}>).map((r) => r.id).filter(Boolean);
+  const notLost = <T,>(q: T): T => {
+    const anyQ = q as unknown as { not: (column: string, operator: string, value: string) => T };
+    return lostLeadIds.length ? anyQ.not("lead_id", "in", `(${lostLeadIds.join(",")})`) : q;
+  };
+
   const [
     overdueFollowUps,
     dueToday,
@@ -88,11 +97,11 @@ export async function getAlertSummary(): Promise<AlertSummary> {
         .is("next_action_completed_at", null),
     ),
     count(() =>
-      scope(
+      notLost(scope(
         supabase
           .from("financing_applications")
           .select("id", { count: "exact", head: true }),
-      ).in("application_status", [
+      )).in("application_status", [
         "For assessment",
         "Application submitted",
         "Pending documents",
@@ -100,11 +109,11 @@ export async function getAlertSummary(): Promise<AlertSummary> {
       ]),
     ),
     count(() =>
-      scope(
+      notLost(scope(
         supabase
           .from("financing_applications")
           .select("id", { count: "exact", head: true }),
-      ).eq("application_status", "Pending documents"),
+      )).eq("application_status", "Pending documents"),
     ),
     count(() =>
       scope(

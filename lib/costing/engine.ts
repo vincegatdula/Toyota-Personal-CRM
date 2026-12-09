@@ -63,8 +63,9 @@ export const DEFAULT_TFS_CMF_RULE: CmfRule = {
   mode: "formula",
   amountFinancedFactor: 0.0075, // 0.75 * 0.01
   fixedCharge: 5500,
-  pcSurcharge: 5000,
-  label: "TFS: AF × 0.75% + 5,500 (+5,000 PC)",
+  // PC: (AF*0.75*0.01)+5000 total (no commission/SI). Use negative surcharge relative to regular fixed charge.
+  pcSurcharge: -500,
+  label: "TFS Regular: AF×0.75%+5,500 | PC: AF×0.75%+5,000",
 };
 
 export const DEFAULT_COSTING_RULE_CONFIG: CostingRuleConfig = {
@@ -142,10 +143,15 @@ export function computeCosting(raw: CostingInputs): CostingResult {
   const cif = n(raw.cmyCashPromo);
 
   // Compute discount suggestion before applying automatic mode.
+  // Insurance accounting: when free to client, TMP subsidy is in upper subsidy section (toyotaInsureSubsidy)
+  // and dealer insurance expense is in bank-details deductions (dealerInsuranceExpense).
+  // When client pays insurance, it is a PAID item (upper PAID column) and included in cash-out, not free/dealer expense.
+  const insuranceFree = n(raw.insurance);
+  const insurancePaid = n(raw.insurancePaid);
   const freebiesTotal =
-    n(raw.lto) + n(raw.insurance) + n(raw.tint) + n(raw.fullWindshield) +
+    n(raw.lto) + insuranceFree + n(raw.tint) + n(raw.fullWindshield) +
     n(raw.seatCover) + n(raw.ewd) + n(raw.doaFee) + n(raw.extendedWarranty);
-  const paidAccessories = n(raw.paidAccessories);
+  const paidAccessories = n(raw.paidAccessories) + insurancePaid;
   const totalFreebiesExpense = freebiesTotal + n(raw.costOfMoney); // R37 uses L37-O37; L37 includes freebies/cost of money
   const netFreebiesExpense = totalFreebiesExpense - paidAccessories;
   const pdiGasPms = n(raw.pdiGasPms);

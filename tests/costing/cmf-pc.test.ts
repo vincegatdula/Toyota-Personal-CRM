@@ -22,6 +22,7 @@ const base: CostingInputs = {
   toyotaInsureSubsidy: 0,
   lto: 0,
   insurance: 0,
+  insurancePaid: 0,
   tint: 0,
   fullWindshield: 0,
   seatCover: 0,
@@ -46,9 +47,9 @@ test("regular TFS CMF formula", () => {
   assert.equal(r.amount, 11500);
 });
 
-test("package commission TFS CMF adds surcharge", () => {
+test("package commission TFS CMF uses PC formula", () => {
   const r = computeAutoCmf({ amountFinanced: 800000, bankName: "TFSPH", costingType: "pc", config: DEFAULT_COSTING_RULE_CONFIG });
-  assert.equal(r.amount, 16500);
+  assert.equal(r.amount, 11000);
 });
 
 test("computeCosting uses auto TFS CMF for regular", () => {
@@ -60,7 +61,7 @@ test("computeCosting uses auto TFS CMF for regular", () => {
 
 test("computeCosting uses PC CMF surcharge and zeroes SI/commission/incentive", () => {
   const r = computeCosting({ ...base, costingType: "pc", bankName: "TFSPH", cmfMode: "auto", siPercent: 0.03, commission: 9999 });
-  assert.equal(r.cmf, 16500);
+  assert.equal(r.cmf, 11000);
   assert.equal(r.grossSi, 0);
   assert.equal(r.estimatedMpSalesIncentive, 0);
   assert.equal(r.warnings.some((w) => w.includes("Package Commission Net DI minimum rule is not configured")), true);
