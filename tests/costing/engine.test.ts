@@ -23,6 +23,7 @@ const fixture: CostingInputs = {
   toyotaInsureSubsidy: 10000,
   lto: 9000,
   insurance: 0,
+  insurancePaid: 0,
   tint: 1000,
   fullWindshield: 600,
   seatCover: 1200,
