@@ -1,5 +1,32 @@
 export type CostingMode = "automatic" | "manual";
 export type UnitIncomeTargetPercent = 0.01 | 0.0126;
+export type CostingType = "regular" | "pc";
+
+export interface CmfRule {
+  bankName: string;
+  mode: "formula" | "manual";
+  // formula: cmf = amountFinanced * amountFinancedFactor + fixedCharge (+ pcSurcharge when PC)
+  amountFinancedFactor?: number;
+  fixedCharge?: number;
+  pcSurcharge?: number;
+  label?: string;
+}
+
+export interface PcNetDiRule {
+  enabled: boolean;
+  percent: number; // decimal, e.g. 0.01
+  basis: "srp" | "amount_financed";
+}
+
+export interface CostingRuleConfig {
+  defaultBankName: string;
+  defaultTermMonths: number;
+  defaultCostingType: CostingType;
+  defaultTargetUnitIncomePercent: UnitIncomeTargetPercent;
+  defaultDealerDiscountMode: CostingMode;
+  cmfRules: CmfRule[];
+  pcNetDiRule: PcNetDiRule | null;
+}
 
 export interface CostingInputs {
   vehicleName: string;
@@ -35,6 +62,11 @@ export interface CostingInputs {
   paidAccessories: number;
   mode: CostingMode;
   targetUnitIncomePercent: UnitIncomeTargetPercent;
+  costingType?: CostingType;
+  bankName?: string;
+  cmfMode?: "auto" | "manual";
+  cmfManualOverride?: number | null;
+  ruleConfig?: Partial<CostingRuleConfig> | null;
   inputVatOverride?: number | null;
   aorMissing?: boolean;
   totalDiSiMissing?: boolean;
@@ -71,4 +103,12 @@ export interface CostingResult {
   dynamicIncomeBaseline: number | null;
   managerApprovalIncomeThreshold: number;
   needsManagerApproval: boolean;
+  costingType: CostingType;
+  cmf: number;
+  cmfAutoAmount: number | null;
+  cmfSource: "auto" | "manual" | "none";
+  cmfRuleLabel: string | null;
+  pcRuleConfigured: boolean;
+  pcNetDiMinimum: number | null;
+  pcNetDiPass: boolean | null;
 }

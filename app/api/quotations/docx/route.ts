@@ -20,11 +20,12 @@ export async function POST(req: Request) {
 
     const date = body.quotation_date ? new Date(body.quotation_date).toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" }) : new Date().toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
     const modelYear = body.model_year || new Date().getFullYear().toString();
-    const make = body.make || "TOYOTA";
-    const variant = body.variant || body.vehicle_name || "";
+    const make = String(body.make || "TOYOTA").replace(/\s+/g, " ").trim();
+    const variantRaw = String(body.variant || body.vehicle_name || "").replace(/\s+/g, " ").trim();
+    const variant = variantRaw.replace(new RegExp(`^${make}\\s+`, "i"), "").replace(/\bTOYOTA\b/ig, " ").replace(/\s+/g, " ").trim();
     const values: Record<string, string> = {
       DATE: date,
-      CUSTOMER_NAME: body.customer_name || "",
+      CUSTOMER_NAME: String(body.customer_name || "").trim(),
       MODEL_YEAR: modelYear,
       MAKE: make,
       VARIANT: variant,

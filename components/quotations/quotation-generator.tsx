@@ -92,7 +92,12 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
 
 
   function cleanVehicleName(name: string) {
-    return name.replace(/\bTOYOTA\b/ig, ' ').replace(/\s+/g,' ').trim();
+    return name
+      .replace(/\bTOYOTA\b/ig, ' ')
+      .replace(/\bIMP\b|\bFMC\b|\bLC\b|\bLCGC\b/ig, ' ')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\s+/g,' ')
+      .trim();
   }
 
   function loadFromLead(id: string) {
@@ -141,7 +146,8 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
 
   function payload() {
     const cleanVariant = cleanVehicleName(variant);
-    return { type, lead_id: leadId || null, costing_id: costingId || null, quotation_date: quotationDate, customer_name: customerName || selectedLead?.prospect_name || '', model_year: modelYear, make, variant: cleanVariant, color_options: colorOptions, unit_price: Number(unitPrice||0), discount_amount: Number(discountAmount||0), lto_years: Number(ltoYears||3), lto_amount: Number(ltoAmount||0), insurance_text: insuranceText, total_price: totalPrice, dp_percent: Number(dpPercent||0), dp_amount: Number(dpAmount||0), term_months: Number(termMonths||0), term_years: Math.round(Number(termMonths||0)/12) || 0, monthly_amortization: Number(monthlyAmort||0), total_dp: Number(totalDp||0), lto_text: ltoText, freebie_1: freebie1, warranty_years: Number(warrantyYears||5), mp_name: mpName, mp_title: 'Marketing Professional', mp_phone: mpPhone, mp_email: mpEmail };
+    const cleanMake = String(make || 'TOYOTA').replace(/\s+/g,' ').trim();
+    return { type, lead_id: leadId || null, costing_id: costingId || null, quotation_date: quotationDate, customer_name: (customerName || selectedLead?.prospect_name || '').trim(), model_year: modelYear, make: cleanMake, variant: cleanVariant, color_options: colorOptions.trim(), unit_price: Number(unitPrice||0), discount_amount: Number(discountAmount||0), lto_years: Number(ltoYears||3), lto_amount: Number(ltoAmount||0), insurance_text: insuranceText, total_price: totalPrice, dp_percent: Number(dpPercent||0), dp_amount: Number(dpAmount||0), term_months: Number(termMonths||0), term_years: Math.round(Number(termMonths||0)/12) || 0, monthly_amortization: Number(monthlyAmort||0), total_dp: Number(totalDp||0), lto_text: ltoText, freebie_1: freebie1, warranty_years: Number(warrantyYears||5), mp_name: mpName, mp_title: 'Marketing Professional', mp_phone: mpPhone, mp_email: mpEmail };
   }
 
   async function save(newRevision=false) {
@@ -156,6 +162,12 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
     const res = await fetch('/api/quotations/docx', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload()) });
     if (!res.ok) { const d = await res.json().catch(()=>({})); setMsg(d.error || 'DOCX generation failed'); return; }
     const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${type}-quotation.docx`; a.click(); URL.revokeObjectURL(url);
+  }
+
+  function printQuotation() {
+    const key = `quotation-print:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+    sessionStorage.setItem(key, JSON.stringify(payload()));
+    window.open(`/print/quotation?draftKey=${encodeURIComponent(key)}&autoprint=1`, '_blank', 'noopener,noreferrer');
   }
 
   return (
@@ -209,7 +221,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
               <Button type="button" onClick={()=>save(false)}>{savedId ? 'Save changes' : 'Save quotation'}</Button>
               <Button type="button" variant="outline" onClick={()=>save(true)}>Save as new revision</Button>
               <Button type="button" variant="outline" onClick={downloadDocx}>Download DOCX</Button>
-              <Button type="button" variant="outline" onClick={()=>window.print()}>Print / Save as PDF</Button>
+              <Button type="button" variant="outline" onClick={printQuotation}>Print / Save as PDF</Button>
               {msg ? <span className="text-[12px] text-muted-foreground self-center">{msg}</span> : null}
             </div>
           </CardContent>
@@ -220,9 +232,9 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
           <CardContent className="text-[12px] space-y-2">
             <div className="text-right">{new Date(quotationDate).toLocaleDateString('en-US',{month:'long',day:'2-digit',year:'numeric'})}</div>
             <div>Dear <strong>{customerName || selectedLead?.prospect_name || 'Customer'}</strong></div>
-            <p>We appreciate your interest in our vehicle line up. It would be a pleasure to present to you our vehicle quotation for <strong>{modelYear} {make} {variant}</strong> as follows:</p>
+            <p>We appreciate your interest in our vehicle line up. It would be a pleasure to present to you our vehicle quotation for <strong>{`${modelYear} ${make} ${cleanVehicleName(variant)}`.replace(/\s+/g,' ').trim()}</strong> as follows:</p>
             <div className="border rounded-md p-3 space-y-1">
-              <div className="flex justify-between"><span>MODEL:</span><span className="font-medium">{modelYear} {make} {variant}</span></div>
+              <div className="flex justify-between"><span>MODEL:</span><span className="font-medium">{`${modelYear} ${make} ${cleanVehicleName(variant)}`.replace(/\s+/g,' ').trim()}</span></div>
               <div className="flex justify-between"><span>UNIT PRICE:</span><span>PHP {peso(Number(unitPrice||0))}</span></div>
               {type==='cash' ? (<>
                 <div className="flex justify-between"><span>{ltoYears} YRS LTO REG:</span><span>PHP {peso(Number(ltoAmount||0))}</span></div>
@@ -244,7 +256,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
             <div><span className="font-medium">WARRANTY:</span> {warrantyYears} years or 140,000 kilometers, whichever comes first.</div>
             <div className="text-[11px] text-muted-foreground">NOTE: Stated prices are subject to change without prior notice. Delivery is subject to availability of unit upon confirmation of sale.</div>
             <div className="pt-4"><div>Best regards,</div><div className="font-medium mt-4">{mpName || 'Marketing Professional'}</div><div>Marketing Professional</div><div>Toyota Silang, Cavite Inc.</div><div>Mobile: {mpPhone}</div><div>Email: {mpEmail}</div></div>
-            <div className="text-[11px] text-muted-foreground pt-2">Preview is for browser print/PDF. Use “Download DOCX” for the template-based document.</div>
+            <div className="text-[11px] text-muted-foreground pt-2">Preview mirrors the customer-facing quotation. Use “Download DOCX” for the Word template or “Print / Save as PDF” for the isolated document print view.</div>
           </CardContent>
         </Card>
       </div>

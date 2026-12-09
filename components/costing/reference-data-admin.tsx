@@ -13,6 +13,19 @@ type BankRateQualityRow = { id: string; bank_name: string; term_months: number; 
 type Issue = { level: string; sheet?: string; row?: number; field?: string; vehicle?: string; message: string; code?: string };
 type PreviewResult = { units: any[]; bankRates: any[]; insurance: any[]; cifs: any[]; rebates: any[]; issues: Issue[]; summary?: any };
 
+type CostingRules = {
+  defaultBankName: string; defaultTermMonths: number; defaultCostingType: 'regular'|'pc';
+  defaultTargetUnitIncomePercent: 0.01|0.0126; defaultDealerDiscountMode: 'automatic'|'manual';
+  cmfRules: { bankName:string; mode:'formula'|'manual'; amountFinancedFactor?:number; fixedCharge?:number; pcSurcharge?:number; label?:string }[];
+  pcNetDiRule: { enabled:boolean; percent:number; basis:'srp'|'amount_financed' } | null;
+};
+
+const DEFAULT_RULES: CostingRules = {
+  defaultBankName: 'TFSPH', defaultTermMonths: 60, defaultCostingType: 'regular', defaultTargetUnitIncomePercent: 0.0126, defaultDealerDiscountMode: 'automatic',
+  cmfRules: [{ bankName:'TFSPH', mode:'formula', amountFinancedFactor:0.0075, fixedCharge:5500, pcSurcharge:5000, label:'TFS: AF × 0.75% + 5,500 (+5,000 PC)' }],
+  pcNetDiRule: null,
+};
+
 export function ReferenceDataAdmin() {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("Costing reference import");
@@ -24,11 +37,14 @@ export function ReferenceDataAdmin() {
   const [versions, setVersions] = useState<Version[]>([]);
   const [quality, setQuality] = useState<{version: {name?: string} | null; vehicles: VehicleQualityRow[]; bankRates: BankRateQualityRow[] }|null>(null);
   const [issueFilter, setIssueFilter] = useState<'all'|'error'|'warning'>('all');
+  const [rules, setRules] = useState<CostingRules>(DEFAULT_RULES);
+  const [rulesMsg, setRulesMsg] = useState<string|null>(null);
 
   useEffect(() => {
     let alive = true;
     fetch("/api/costing/versions").then(r=>r.json()).then((data)=>{ if (alive && Array.isArray(data?.versions)) setVersions(data.versions); }).catch(()=>{});
     fetch("/api/costing/reference-quality").then(r=>r.json()).then((data)=>{ if(alive && !data.error) setQuality(data); }).catch(()=>{});
+    fetch("/api/costing/settings").then(r=>r.json()).then((data)=>{ if(alive && data?.config) setRules(data.config); }).catch(()=>{});
     return () => { alive = false; };
   }, []);
 
@@ -240,6 +256,61 @@ export function ReferenceDataAdmin() {
               </div>
             </div>
           )}
+        </div>
+
+        <div className="space-y-3 border-t pt-4">
+          <div className="text-[12px] font-medium">Costing defaults & PC/CMF rules (admin)</div>
+          <p className="text-[11px] text-muted-foreground">Structured rules used by new costings. Changes do not retroactively recalculate saved costings/quotations. TFS CMF formula is fixed-parameter (no arbitrary expressions).</p>
+          {rulesMsg ? <p className="text-[11px] text-emerald-700">{rulesMsg}</p> : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1"><Label>Default bank</Label><Input value={rules.defaultBankName} onChange={e=>setRules(r=>({...r, defaultBankName:e.target.value}))} placeholder="TFSPH" /></div>
+            <div className="space-y-1"><Label>Default term (months)</Label><Input type="number" value={String(rules.defaultTermMonths)} onChange={e=>setRules(r=>({...r, defaultTermMonths:Number(e.target.value||60)}))} /></div>
+            <div className="space-y-1"><Label>Default costing type</Label>
+              <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={rules.defaultCostingType} onChange={e=>setRules(r=>({...r, defaultCostingType: e.target.value==='pc'?'pc':'regular'}))}>
+                <option value="regular">Regular</option><option value="pc">Package Commission (PC)</option>
+              </select>
+            </div>
+            <div className="space-y-1"><Label>Default target unit income</Label>
+              <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={String(rules.defaultTargetUnitIncomePercent)} onChange={e=>setRules(r=>({...r, defaultTargetUnitIncomePercent: e.target.value==='0.01'?0.01:0.0126}))}>
+                <option value="0.0126">1.26%</option><option value="0.01">1.00%</option>
+              </select>
+            </div>
+          </div>
+          <div className="rounded-md border p-3 space-y-2">
+            <div className="text-[11px] font-medium">TFS CMF formula (verified)</div>
+            <div className="text-[11px] text-muted-foreground">Regular: AF × 0.75% + 5,500. PC: AF × 0.75% + 5,500 + 5,000. Applied only when selected bank matches configured bank name.</div>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <div className="space-y-1"><Label>Bank name match</Label><Input value={rules.cmfRules[0]?.bankName || 'TFSPH'} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{mode:'formula',amountFinancedFactor:0.0075,fixedCharge:5500,pcSurcharge:5000}), bankName:e.target.value}; return {...r, cmfRules:next}; })} /></div>
+              <div className="space-y-1"><Label>AF factor</Label><Input type="number" step="0.0001" value={String(rules.cmfRules[0]?.amountFinancedFactor ?? 0.0075)} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{bankName:'TFSPH',mode:'formula'}), mode:'formula', amountFinancedFactor:Number(e.target.value)}; return {...r, cmfRules:next}; })} /></div>
+              <div className="space-y-1"><Label>Fixed charge</Label><Input type="number" value={String(rules.cmfRules[0]?.fixedCharge ?? 5500)} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{bankName:'TFSPH',mode:'formula'}), mode:'formula', fixedCharge:Number(e.target.value)}; return {...r, cmfRules:next}; })} /></div>
+              <div className="space-y-1"><Label>PC surcharge</Label><Input type="number" value={String(rules.cmfRules[0]?.pcSurcharge ?? 5000)} onChange={e=>setRules(r=>{ const next=[...(r.cmfRules||[])]; next[0]={...(next[0]||{bankName:'TFSPH',mode:'formula'}), mode:'formula', pcSurcharge:Number(e.target.value)}; return {...r, cmfRules:next}; })} /></div>
+            </div>
+          </div>
+          <div className="rounded-md border p-3 space-y-2">
+            <div className="text-[11px] font-medium">Package Commission (PC) Net DI rule</div>
+            <p className="text-[11px] text-muted-foreground">Unconfirmed by business rule. Set basis only when confirmed. While unconfigured, PC costings are saved as drafts and not financially validated for discount limits.</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label className="flex items-center gap-2 text-[12px]"><input type="checkbox" checked={!!rules.pcNetDiRule?.enabled} onChange={e=>setRules(r=>({...r, pcNetDiRule: e.target.checked ? { enabled:true, percent:r.pcNetDiRule?.percent ?? 0.01, basis:r.pcNetDiRule?.basis ?? 'srp' } : null }))} /> Enable PC Net DI minimum rule</label>
+              <div className="space-y-1"><Label>Minimum %</Label><Input type="number" step="0.01" value={String(((rules.pcNetDiRule?.percent ?? 0.01) * 100))} onChange={e=>setRules(r=>({...r, pcNetDiRule: { enabled:true, percent:Number(e.target.value||1)/100, basis:r.pcNetDiRule?.basis ?? 'srp' }}))} /></div>
+              <div className="space-y-1"><Label>Basis</Label>
+                <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={rules.pcNetDiRule?.basis ?? ''} onChange={e=>setRules(r=>({...r, pcNetDiRule: e.target.value ? { enabled:true, percent:r.pcNetDiRule?.percent ?? 0.01, basis: e.target.value as 'srp'|'amount_financed' } : null }))}>
+                  <option value="">Unconfigured (requires admin confirmation)</option>
+                  <option value="srp">% of SRP</option>
+                  <option value="amount_financed">% of Amount Financed</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" onClick={async ()=>{
+              setRulesMsg(null);
+              const res = await fetch('/api/costing/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:rules})});
+              const data = await res.json();
+              if(!res.ok){ setErr(data.error||'Failed to save rules'); return; }
+              setRules(data.config || rules);
+              setRulesMsg('Costing rules saved. New costings will use these defaults/rules; existing saved costings remain unchanged.');
+            }}>Save costing rules</Button>
+          </div>
         </div>
       </CardContent>
     </Card>

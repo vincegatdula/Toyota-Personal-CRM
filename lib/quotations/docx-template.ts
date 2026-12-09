@@ -69,7 +69,16 @@ export async function renderDocxTemplate(templateBytes: Buffer | Uint8Array | Ar
   // Apply matches from right to left
   matches.sort((a, b) => b.start - a.start);
   for (const match of matches) {
-    const repl = escapeXml(match.value).split("");
+    const safe = String(match.value ?? "")
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+      .replace(/\r\n/g, "\n");
+    const parts = safe.split("\n");
+    const xmlParts: string[] = [];
+    for (let pi = 0; pi < parts.length; pi++) {
+      if (pi > 0) xmlParts.push("</w:t><w:br/><w:t xml:space=\"preserve\">");
+      xmlParts.push(escapeXml(parts[pi]));
+    }
+    const repl = xmlParts.join("");
     // clear chars in range
     for (let i = match.start; i < match.end; i++) {
       const loc = map[i];
@@ -77,7 +86,7 @@ export async function renderDocxTemplate(templateBytes: Buffer | Uint8Array | Ar
     }
     // put replacement at start location
     const startLoc = map[match.start];
-    segChars[startLoc.segIndex][startLoc.offsetInSeg] = repl.join("") + (segChars[startLoc.segIndex][startLoc.offsetInSeg] || "");
+    segChars[startLoc.segIndex][startLoc.offsetInSeg] = repl + (segChars[startLoc.segIndex][startLoc.offsetInSeg] || "");
   }
 
   // Rebuild xml

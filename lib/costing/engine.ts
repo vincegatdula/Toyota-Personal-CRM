@@ -1,4 +1,4 @@
-import type { CostingInputs, CostingResult } from "./types";
+import type { CmfRule, CostingInputs, CostingResult, CostingRuleConfig, PcNetDiRule } from "./types";
 
 function n(v: number | undefined | null) {
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
@@ -58,8 +58,72 @@ export function suggestMaxAdditionalDiscount(args: {
   return floorToHundred(Math.min(byBaseline, byNetDi));
 }
 
+export const DEFAULT_TFS_CMF_RULE: CmfRule = {
+  bankName: "TFSPH",
+  mode: "formula",
+  amountFinancedFactor: 0.0075, // 0.75 * 0.01
+  fixedCharge: 5500,
+  pcSurcharge: 5000,
+  label: "TFS: AF × 0.75% + 5,500 (+5,000 PC)",
+};
+
+export const DEFAULT_COSTING_RULE_CONFIG: CostingRuleConfig = {
+  defaultBankName: "TFSPH",
+  defaultTermMonths: 60,
+  defaultCostingType: "regular",
+  defaultTargetUnitIncomePercent: 0.0126,
+  defaultDealerDiscountMode: "automatic",
+  cmfRules: [DEFAULT_TFS_CMF_RULE],
+  pcNetDiRule: null, // admin must confirm basis (SRP or Amount Financed)
+};
+
+function normalizeBankName(name: string | undefined | null) {
+  return nStr(name).toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function nStr(v: unknown) { return String(v ?? "").trim(); }
+
+export function resolveCmfRule(bankName: string | undefined, config?: Partial<CostingRuleConfig> | null): CmfRule | null {
+  const rules = (config?.cmfRules && config.cmfRules.length ? config.cmfRules : DEFAULT_COSTING_RULE_CONFIG.cmfRules) as CmfRule[];
+  const b = normalizeBankName(bankName);
+  if (!b) return null;
+  const found = rules.find((r) => {
+    const rb = normalizeBankName(r.bankName);
+    return rb && (b === rb || b.includes(rb) || rb.includes(b));
+  });
+  return found ?? null;
+}
+
+export function computeAutoCmf(args: { amountFinanced: number; bankName?: string; costingType?: "regular" | "pc"; config?: Partial<CostingRuleConfig> | null }) {
+  const rule = resolveCmfRule(args.bankName, args.config);
+  if (!rule || rule.mode !== "formula") return { amount: null as number | null, rule, label: null as string | null };
+  const af = n(args.amountFinanced);
+  const base = af * n(rule.amountFinancedFactor) + n(rule.fixedCharge);
+  const surcharge = args.costingType === "pc" ? n(rule.pcSurcharge) : 0;
+  const amount = roundPeso(base + surcharge);
+  const label = args.costingType === "pc" && n(rule.pcSurcharge) > 0
+    ? `${rule.bankName || "Bank"} formula + PC surcharge`
+    : `${rule.bankName || "Bank"} formula`;
+  return { amount, rule, label };
+}
+
+export function normalizePcNetDiRule(rule: PcNetDiRule | null | undefined): PcNetDiRule | null {
+  if (!rule) return null;
+  const basis = rule.basis === "amount_financed" ? "amount_financed" : rule.basis === "srp" ? "srp" : null;
+  const percent = Number(rule.percent);
+  if (!basis || !Number.isFinite(percent) || percent <= 0) return null;
+  return { enabled: rule.enabled !== false, percent, basis };
+}
+
+export function computePcNetDiMinimum(args: { srp: number; amountFinanced: number; rule: PcNetDiRule | null | undefined }) {
+  const rule = normalizePcNetDiRule(args.rule);
+  if (!rule || !rule.enabled) return { amount: null as number | null, rule: null as PcNetDiRule | null };
+  const base = rule.basis === "amount_financed" ? n(args.amountFinanced) : n(args.srp);
+  return { amount: roundPeso(base * rule.percent), rule };
+}
+
 export function computeCosting(raw: CostingInputs): CostingResult {
   const warnings: string[] = [];
+  const costingType = raw.costingType === "pc" ? "pc" : "regular";
   const srp = n(raw.srp);
   const dealerPrice = n(raw.dealerPrice);
   if (srp <= 0) warnings.push("SRP is missing or zero. Select a complete vehicle reference or enter SRP manually.");
@@ -87,7 +151,7 @@ export function computeCosting(raw: CostingInputs): CostingResult {
   const pdiGasPms = n(raw.pdiGasPms);
   // Worksheet L41: (R11/1.12)*0.006
   const businessTax = (srp / 1.12) * 0.006;
-  const commission = n(raw.commission);
+  const commission = costingType === "pc" ? 0 : n(raw.commission);
   // Worksheet VAT: output (R11/1.12)*0.12 minus input (I44). When not provided, use dealer price VAT as practical default.
   const outputVat = (srp / 1.12) * 0.12;
   const inputVat = raw.inputVatOverride != null ? n(raw.inputVatOverride) : (dealerPrice / 1.12) * 0.12;
@@ -123,19 +187,22 @@ export function computeCosting(raw: CostingInputs): CostingResult {
   const termMonths = Math.max(0, Math.floor(n(raw.termMonths)));
   const monthlyAmortization = termMonths > 0 ? roundUpWhole(((amountFinanced * aor) + amountFinanced) / termMonths) : 0;
 
-  const siPercent = n(raw.siPercent);
+  const siPercent = costingType === "pc" ? 0 : n(raw.siPercent);
   const totalDiSiPercent = n(raw.totalDiSiPercent);
   const diRate = totalDiSiPercent - siPercent;
   const grossSi = amountFinanced * siPercent;
   const grossDi = amountFinanced * diRate;
   const dealerInsuranceExpense = n(raw.dealerInsuranceExpense);
-  const cmf = n(raw.netCmf);
+  const autoCmf = computeAutoCmf({ amountFinanced, bankName: raw.bankName, costingType, config: raw.ruleConfig });
+  const cmfManual = raw.cmfManualOverride == null ? null : n(raw.cmfManualOverride);
+  const cmfMode = raw.cmfMode === "manual" && cmfManual != null ? "manual" : "auto";
+  const cmf = cmfMode === "manual" ? roundPeso(cmfManual as number) : (autoCmf.amount != null ? autoCmf.amount : roundPeso(n(raw.netCmf)));
   const additionalDiscount = n(raw.additionalDiscount);
   const netDi = grossDi - additionalDiscount - dealerInsuranceExpense - cmf;
 
   const downPaymentNetOfDiscounts = grossDownPayment - totalDiscounts - additionalDiscount;
   const totalCashOut = downPaymentNetOfDiscounts + paidAccessories;
-  const estimatedMpSalesIncentive = grossSi * 0.611;
+  const estimatedMpSalesIncentive = costingType === "pc" ? 0 : roundPeso(grossSi * 0.611);
 
   const requiredIncomeAmount = srp * n(raw.targetUnitIncomePercent);
   const passesIncomeTarget = unitIncome >= requiredIncomeAmount - 0.01;
@@ -147,20 +214,45 @@ export function computeCosting(raw: CostingInputs): CostingResult {
   }
   if (dealerObligatedDiscount < 0) warnings.push("Dealer obligated discount cannot be negative.");
 
-  const passesNetDiVsGrossSi = netDi + 0.01 >= grossSi * 2;
-  if (!passesNetDiVsGrossSi) warnings.push("Net DI is below 2x gross SI (worksheet check).");
-
   const totalIncomeBeforeExpenses = unitIncome + netDi; // R60 = R47 + R57
-  const maxAdditionalDiscount = suggestMaxAdditionalDiscount({
-    srp, siPercent, modelGroup: raw.modelGroup, additionalDiscount, totalIncomeBeforeExpenses, netDi, grossSi,
-  });
-  if (maxAdditionalDiscount != null && additionalDiscount > maxAdditionalDiscount) {
-    warnings.push(`Additional discount exceeds suggested maximum (${maxAdditionalDiscount.toLocaleString("en-PH")}).`);
+  const pcRule = normalizePcNetDiRule(raw.ruleConfig?.pcNetDiRule);
+  const pcMin = computePcNetDiMinimum({ srp, amountFinanced, rule: pcRule });
+  let maxAdditionalDiscount: number | null = null;
+  let passesNetDiVsGrossSi = true;
+  let pcNetDiPass: boolean | null = null;
+
+  if (costingType === "pc") {
+    if (!pcMin.rule) {
+      warnings.push("Package Commission Net DI minimum rule is not configured. Admin confirmation is required (1% of SRP or 1% of Amount Financed). This PC costing is not financially validated for discount limits.");
+      maxAdditionalDiscount = null;
+      pcNetDiPass = null;
+      passesNetDiVsGrossSi = true; // regular SI-based 2x rule does not apply
+    } else {
+      const minNetDi = pcMin.amount ?? 0;
+      // netDi after extra discount >= minNetDi => maxAdditionalDiscount delta
+      maxAdditionalDiscount = floorToHundred(n(additionalDiscount) + n(netDi) - minNetDi);
+      pcNetDiPass = netDi + 0.01 >= minNetDi;
+      passesNetDiVsGrossSi = true;
+      if (!pcNetDiPass) warnings.push(`PC Net DI is below configured minimum (${minNetDi.toLocaleString("en-PH", {minimumFractionDigits:2, maximumFractionDigits:2})} = ${(pcMin.rule.percent*100).toFixed(2)}% of ${pcMin.rule.basis === "amount_financed" ? "Amount Financed" : "SRP"}).`);
+      if (maxAdditionalDiscount != null && additionalDiscount > maxAdditionalDiscount) warnings.push(`Additional discount exceeds PC maximum (${maxAdditionalDiscount.toLocaleString("en-PH")}).`);
+    }
+  } else {
+    passesNetDiVsGrossSi = netDi + 0.01 >= grossSi * 2;
+    if (!passesNetDiVsGrossSi) warnings.push("Net DI is below 2x gross SI (worksheet check).");
+    maxAdditionalDiscount = suggestMaxAdditionalDiscount({
+      srp, siPercent, modelGroup: raw.modelGroup, additionalDiscount, totalIncomeBeforeExpenses, netDi, grossSi,
+    });
+    if (maxAdditionalDiscount != null && additionalDiscount > maxAdditionalDiscount) {
+      warnings.push(`Additional discount exceeds suggested maximum (${maxAdditionalDiscount.toLocaleString("en-PH")}).`);
+    }
   }
+
   if (totalCashOut < 0) warnings.push("Total customer cash-out is negative.");
   if (raw.mode === "manual" && dealerObligatedDiscount > suggestedDealerObligatedDiscount) {
     warnings.push("Manual dealer obligated discount exceeds the suggested amount for the selected target.");
   }
+  if (cmfMode === "manual") warnings.push("CMF is manually overridden. Verify the CMF amount before saving/finalizing.");
+  if (cmfMode === "auto" && autoCmf.amount == null && nStr(raw.bankName)) warnings.push("No verified CMF formula is configured for the selected bank. Enter CMF manually.");
 
   // Manager approval note in sheet references 1% of NET of VAT SALES (separate from SRP target selector).
   const netOfVatSales = srp / 1.12;
@@ -195,8 +287,16 @@ export function computeCosting(raw: CostingInputs): CostingResult {
     otherExpenses: roundPeso(otherExpenses),
     totalIncomeBeforeExpenses: roundPeso(totalIncomeBeforeExpenses),
     maxAdditionalDiscount,
-    dynamicIncomeBaseline: getDynamicIncomeBaseline(raw.modelGroup, siPercent),
+    dynamicIncomeBaseline: getDynamicIncomeBaseline(raw.modelGroup, costingType === "pc" ? 0 : siPercent),
     managerApprovalIncomeThreshold: roundPeso(managerApprovalIncomeThreshold),
     needsManagerApproval,
+    costingType,
+    cmf,
+    cmfAutoAmount: autoCmf.amount,
+    cmfSource: cmfMode === "manual" ? "manual" : (autoCmf.amount != null ? "auto" : "none"),
+    cmfRuleLabel: cmfMode === "manual" ? "Manual override" : autoCmf.label,
+    pcRuleConfigured: !!pcMin.rule,
+    pcNetDiMinimum: pcMin.amount,
+    pcNetDiPass,
   };
 }

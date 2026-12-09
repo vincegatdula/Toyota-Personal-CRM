@@ -2,7 +2,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { computeCosting, getDynamicIncomeBaseline } from "@/lib/costing/engine";
+import { computeCosting, DEFAULT_COSTING_RULE_CONFIG, computeAutoCmf } from "@/lib/costing/engine";
+import type { CostingRuleConfig } from "@/lib/costing/types";
 import type { CostingInputs } from "@/lib/costing/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
   const [leadId, setLeadId] = useState(defaultLeadId ?? "");
   const [customerName, setCustomerName] = useState("");
   const [groupName, setGroupName] = useState("");
-  const [costingDate, setCostingDate] = useState(new Date().toISOString().slice(0,10));
+  const [costingDate, setCostingDate] = useState(() => defaultCostingId ? "" : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date()));
   const [vehicleQuery, setVehicleQuery] = useState("");
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [vehicleMatchNote, setVehicleMatchNote] = useState<string | null>(null);
@@ -72,44 +73,95 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
   const [cmf, setCmf] = useState("0");
   const [paidAccessories, setPaidAccessories] = useState("0");
   const [notes, setNotes] = useState("");
+  const [ruleConfig, setRuleConfig] = useState<CostingRuleConfig>(DEFAULT_COSTING_RULE_CONFIG);
+  const [costingType, setCostingType] = useState<"regular"|"pc">(DEFAULT_COSTING_RULE_CONFIG.defaultCostingType);
+  const [cmfMode, setCmfMode] = useState<"auto"|"manual">("auto");
+  const [cmfManual, setCmfManual] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [lastRegularCommission, setLastRegularCommission] = useState("1000");
+  const [lastRegularSi, setLastRegularSi] = useState("3");
 
   useEffect(() => {
-    fetch("/api/costing/reference").then(r=>r.json()).then((d)=>{
-      if(d.error) { setRefErr(d.error); return; }
-      setRefs(d);
-      // auto-match default prospect after refs load
-      const lead = leads.find((l)=>l.id===leadId);
-      const preferred = (lead?.preferred_model || '').trim();
-      if (!selectedVehicleId && preferred && !refSnapshot) {
-        const vlist = ((d.vehicles ?? []) as RefVehicle[]).filter((v:any)=> ((v.metadata||{}).is_available_for_costing !== false) && v.srp != null && v.dealer_price != null);
-        const resolved = resolveVehicleSelection(preferred, vlist);
-        if (resolved.kind === 'exact' && resolved.vehicle) {
-          // apply directly
-          const v:any = resolved.vehicle;
-          setSelectedVehicleId(v.id);
-          setVehicleName(String(v.variant || v.model_name || ''));
-          setVehicleQuery(vehicleLabel(v as RefVehicle));
-          setSrp(String(v.srp ?? 0)); setDealerPrice(String(v.dealer_price ?? 0)); setLto(String(v.lto ?? 0)); setTint(String(v.tint ?? 0)); setFws(String((v.metadata?.fws_lumina ?? 0) || 0)); setSeatCover(String(v.seat_cover ?? 0)); setEw(String(v.extended_warranty ?? 0)); setPdi(String(v.pdi_gas_pms ?? 0)); setCommission(String(v.commission ?? 1000)); setDoaf(String((v.metadata?.doaf ?? 0) || 0));
-          if (v.model_group === 1 || v.model_group === 2) setGroup(String(v.model_group) as any);
-          const insMatch = (d.insurance||[]).find((r:any)=> (String(r.lot_code||'').toLowerCase()===String(v.lot_code||'').toLowerCase() && String(r.lot_code||'')) && String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
-          const ins = insMatch || (d.insurance||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
-          const reb = (d.rebates||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
-          const cf = (d.cifs||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
-          setDealerInsExpense(String(ins?.insurance_cost ?? 0)); setToyotaInsureSubsidy(ins?.isNoSubsidy ? "0" : String(ins?.subsidy ?? 0));
-          setTmpRebate(String(reb?.metadata?.tmp_rebate ?? reb?.rebate_amount ?? 0)); setCif(cf ? (cf.is_no_incentive ? "0" : String(cf.amount ?? 0)) : "0");
-          setRefSnapshot({ vehicleName: v.variant||v.model_name, srp:v.srp??null, dealerPrice:v.dealer_price??null, lto:v.lto??null, tint:v.tint??null, fws:(v.metadata?.fws_lumina??0)||0, seatCover:v.seat_cover??null, doaf:(v.metadata?.doaf??0)||0, extendedWarranty:v.extended_warranty??null, pdiGasPms:v.pdi_gas_pms??null, commission:v.commission??1000, modelGroup:v.model_group??null, dealerInsuranceExpense:ins?.insurance_cost??null, toyotaInsureSubsidy:ins?.isNoSubsidy?0:(ins?.subsidy??null), tmpRebate:reb?(reb.metadata?.tmp_rebate??reb.rebate_amount??null):null, cmyCashPromo:cf?(cf.is_no_incentive?0:(cf.amount??null)):null });
-          setVehicleMatchNote(`Auto-matched prospect vehicle to published reference: ${vehicleLabel(v as RefVehicle)}.`);
-        } else if (resolved.kind === 'ambiguous') {
-          setVehicleQuery(preferred); setVehicleName(preferred); setVehicleMatchNote(`Found ${resolved.matches.length} matching published vehicles for "${preferred}". Select the correct variant.`);
-        } else {
-          setVehicleQuery(preferred); setVehicleName(preferred); setVehicleMatchNote(`No published reference matched "${preferred}". Search and select the correct vehicle variant.`);
+    let mounted = true;
+    const load = async () => {
+      try {
+        const [refRes, settingsRes] = await Promise.all([fetch("/api/costing/reference"), fetch("/api/costing/settings")]);
+        const d = await refRes.json();
+        const s = await settingsRes.json().catch(()=>null);
+        if (!mounted) return;
+        const cfg = (s?.config || DEFAULT_COSTING_RULE_CONFIG) as CostingRuleConfig;
+        setRuleConfig(cfg);
+        if (d.error) { setRefErr(d.error); }
+        else {
+          setRefs(d);
+          if (!defaultCostingId) {
+            // apply defaults for new costing
+            setCostingType(cfg.defaultCostingType || 'regular');
+            setMode(cfg.defaultDealerDiscountMode || 'automatic');
+            setTarget(String(cfg.defaultTargetUnitIncomePercent ?? 0.0126) as '0.0126'|'0.01');
+            const desiredBank = cfg.defaultBankName || 'TFSPH';
+            const names = Array.from(new Set((d.bankRates||[]).map((r:any)=>String(r.bank_name)))) as string[];
+            const pick = names.find((b:string)=> b.toUpperCase() === String(desiredBank).toUpperCase())
+              || names.find((b:string)=> b.toUpperCase().includes('TFSPH') || b.toUpperCase().includes('TFS'))
+              || desiredBank;
+            const desiredTerm = Number(cfg.defaultTermMonths || 60);
+            const row = (d.bankRates||[]).find((r:any)=> String(r.bank_name) === pick && Number(r.term_months) === desiredTerm);
+            setBankName(pick);
+            setTerm(String(desiredTerm));
+            if (row) {
+              const aorIsMissing = row.aor_percent == null;
+              const diIsMissing = row.total_di_si_percent == null;
+              setAorMissing(aorIsMissing); setDiSiMissing(diIsMissing);
+              setAor(aorIsMissing ? "" : String((Number(row.aor_percent) * 100).toFixed(4)).replace(/\.?0+$/,''));
+              setDiSi(diIsMissing ? "" : String((Number(row.total_di_si_percent) * 100).toFixed(4)).replace(/\.?0+$/,''));
+              if (aorIsMissing || diIsMissing) setSaveMsg(`Default ${pick} ${desiredTerm}-month rate is incomplete. Select a valid bank/term before finalizing.`);
+            } else {
+              setSaveMsg(`Default ${pick} ${desiredTerm}-month rate was not found in published reference. Select a valid bank/term.`);
+            }
+          }
+          // auto-match default prospect after refs load
+          const lead = leads.find((l)=>l.id===leadId);
+          const preferred = (lead?.preferred_model || '').trim();
+          if (!selectedVehicleId && preferred && !refSnapshot && !defaultCostingId) {
+            const vlist = ((d.vehicles ?? []) as RefVehicle[]).filter((v:any)=> ((v.metadata||{}).is_available_for_costing !== false) && v.srp != null && v.dealer_price != null);
+            const resolved = resolveVehicleSelection(preferred, vlist);
+            if (resolved.kind === 'exact' && resolved.vehicle) {
+              const v:any = resolved.vehicle;
+              setSelectedVehicleId(v.id);
+              setVehicleName(String(v.variant || v.model_name || ''));
+              setVehicleQuery(vehicleLabel(v as RefVehicle));
+              setSrp(String(v.srp ?? 0)); setDealerPrice(String(v.dealer_price ?? 0)); setLto(String(v.lto ?? 0)); setTint(String(v.tint ?? 0)); setFws(String((v.metadata?.fws_lumina ?? 0) || 0)); setSeatCover(String(v.seat_cover ?? 0)); setEw(String(v.extended_warranty ?? 0)); setPdi(String(v.pdi_gas_pms ?? 0)); setCommission(String(v.commission ?? 1000)); setLastRegularCommission(String(v.commission ?? 1000)); setDoaf(String((v.metadata?.doaf ?? 0) || 0));
+              if (v.model_group === 1 || v.model_group === 2) setGroup(String(v.model_group) as any);
+              const ins = (d.insurance||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+              const reb = (d.rebates||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+              const cf = (d.cifs||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+              setDealerInsExpense(String(ins?.insurance_cost ?? 0)); setToyotaInsureSubsidy(ins?.isNoSubsidy ? "0" : String(ins?.subsidy ?? 0));
+              setTmpRebate(String(reb?.metadata?.tmp_rebate ?? reb?.rebate_amount ?? 0)); setCif(cf ? (cf.is_no_incentive ? "0" : String(cf.amount ?? 0)) : "0");
+              setRefSnapshot({ vehicleName: v.variant||v.model_name, srp:v.srp??null, dealerPrice:v.dealer_price??null, lto:v.lto??null, tint:v.tint??null, fws:(v.metadata?.fws_lumina??0)||0, seatCover:v.seat_cover??null, doaf:(v.metadata?.doaf??0)||0, extendedWarranty:v.extended_warranty??null, pdiGasPms:v.pdi_gas_pms??null, commission:v.commission??1000, modelGroup:v.model_group??null, dealerInsuranceExpense:ins?.insurance_cost??null, toyotaInsureSubsidy:ins?.isNoSubsidy?0:(ins?.subsidy??null), tmpRebate:reb?(reb.metadata?.tmp_rebate??reb.rebate_amount??null):null, cmyCashPromo:cf?(cf.is_no_incentive?0:(cf.amount??null)):null });
+              setVehicleMatchNote(`Auto-matched prospect vehicle to published reference: ${vehicleLabel(v as RefVehicle)}.`);
+            } else if (resolved.kind === 'ambiguous') {
+              setVehicleQuery(preferred); setVehicleName(preferred); setVehicleMatchNote(`Found ${resolved.matches.length} matching published vehicles for "${preferred}". Select the correct variant.`);
+            } else if (preferred) {
+              setVehicleQuery(preferred); setVehicleName(preferred); setVehicleMatchNote(`No published reference matched "${preferred}". Search and select the correct vehicle variant.`);
+            }
+          }
         }
+      } catch(e:any) {
+        if (mounted) setRefErr(String(e?.message||e));
       }
-    }).catch((e)=>setRefErr(String(e)));
+    };
+    void load();
+    return () => { mounted = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (defaultCostingId) { void loadCosting(defaultCostingId); } 
   }, [defaultCostingId]);
+
+
+
+
+
+
   useEffect(() => {
     const url = leadId ? `/api/costing/save?leadId=${encodeURIComponent(leadId)}` : `/api/costing/save`;
     fetch(url).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setHistory(d.rows); }).catch(()=>{});
@@ -274,6 +326,9 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
 
   const selectedLead = leads.find((l) => l.id === leadId);
 
+  const autoCmfPreview = computeAutoCmf({ amountFinanced: Math.max(0, n(srp) - (n(srp) * n(dp) / 100)), bankName, costingType, config: ruleConfig });
+  const effectiveCmfDisplay = cmfMode === 'manual' ? cmfManual : String(autoCmfPreview.amount ?? (cmf || '0'));
+
   const input: CostingInputs & { customerName?: string; bankName?: string } = useMemo(() => ({
     vehicleName,
     modelGroup: Number(group) as 1 | 2,
@@ -284,8 +339,8 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     totalDiSiPercent: n(diSi) / 100,
     aorMissing: aorMissing || aor.trim()==='',
     totalDiSiMissing: diSiMissing || diSi.trim()==='',
-    siPercent: n(si) / 100,
-    commission: n(commission),
+    siPercent: costingType === 'pc' ? 0 : n(si) / 100,
+    commission: costingType === 'pc' ? 0 : n(commission),
     dealerObligatedDiscount: n(dealerDiscount),
     additionalRebate: n(additionalRebate),
     additionalDiscount: n(additionalDiscount),
@@ -296,21 +351,25 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     tint: n(tint), fullWindshield: n(fws), seatCover: n(seatCover),
     ewd: n(ewd), doorHandleFreebies: 0, pdiGasPms: n(pdi),
     businessTax: 0, costOfMoney: 0,
-    doaFee: n(doaf), extendedWarranty: n(ew), netCmf: n(cmf),
+    doaFee: n(doaf), extendedWarranty: n(ew),
+    netCmf: cmfMode === 'manual' ? n(cmfManual) : n(String(effectiveCmfDisplay)),
     dealerInsuranceExpense: n(dealerInsExpense),
     paidAccessories: n(paidAccessories),
     mode,
     targetUnitIncomePercent: Number(target) as 0.01 | 0.0126,
     customerName,
     bankName,
-  }), [vehicleName,group,srp,dealerPrice,dp,term,aor,diSi,aorMissing,diSiMissing,si,commission,dealerDiscount,additionalRebate,additionalDiscount,cif,tmpRebate,toyotaInsureSubsidy,lto,insurance,tint,fws,seatCover,ewd,doaf,ew,pdi,cmf,dealerInsExpense,paidAccessories,mode,target,customerName,bankName]);
+    costingType,
+    cmfMode,
+    cmfManualOverride: cmfMode === 'manual' && cmfManual.trim() !== '' ? n(cmfManual) : null,
+    ruleConfig,
+  }), [vehicleName,group,srp,dealerPrice,dp,term,aor,diSi,aorMissing,diSiMissing,si,commission,dealerDiscount,additionalRebate,additionalDiscount,cif,tmpRebate,toyotaInsureSubsidy,lto,insurance,tint,fws,seatCover,ewd,doaf,ew,pdi,dealerInsExpense,paidAccessories,mode,target,customerName,bankName,costingType,cmfMode,cmfManual,ruleConfig,effectiveCmfDisplay]);
 
   const selectedBankRate = (refs?.bankRates||[]).find((r:any)=>r.bank_name===bankName && Number(r.term_months)===Number(term));
   const srpNum = n(srp); const dealerPriceNum = n(dealerPrice);
   const hasSelectedVehicle = !!selectedVehicleId || (!!vehicleName.trim() && srpNum > 0 && dealerPriceNum > 0);
   const missingRequiredReference = !hasSelectedVehicle || srpNum <= 0 || dealerPriceNum <= 0 || !group || !term || aor.trim()==='' || diSi.trim()==='' || (selectedBankRate ? (!selectedBankRate.is_available) : false);
   const result = useMemo(() => computeCosting(input), [input]);
-  const baseline = getDynamicIncomeBaseline(input.modelGroup, input.siPercent);
   const ambiguousReferenceWarnings = [
     ...(!hasSelectedVehicle ? ['No vehicle selected. Select a published vehicle reference.'] : []),
     ...(hasSelectedVehicle && srpNum <= 0 ? ['SRP is missing.'] : []),
@@ -350,13 +409,16 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
       setSaveMsg('Reference-backed values were manually changed. Confirm the manual overrides before saving.');
       return;
     }
+    if (result.costingType === 'pc' && !result.pcRuleConfigured) {
+      setSaveMsg('Package Commission Net DI rule is not configured by admin. Save is allowed as draft, but costing is not financially validated/finalized.');
+    }
     setSaving(true); setSaveMsg(null);
     try {
       const payload = { ...input, referenceSnapshot: refSnapshot, manualOverrides: overrides, manualOverrideConfirmed: overrideConfirmedForCurrent };
       const res = await fetch('/api/costing/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: newRevision ? null : (savedId || null), lead_id: leadId || null, reference_version_id: refs?.version?.id || null, customer_name: customerName || selectedLead?.prospect_name || null, mp_name: mpName, group_name: groupName || null, costing_date: costingDate, notes, input: payload, result }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Save failed');
-      setSavedId(data.id); setSavedCode(data.code || ''); setSaveMsg(`Saved ${data.code || ''}`.trim());
+      setSavedId(data.id); setSavedCode(data.code || ''); setSaveMsg(`Saved ${data.code || ''}${data.status === 'draft' ? ' (draft - PC rule unconfirmed)' : ''}`.trim());
     } catch(e:any) { setSaveMsg(e?.message || 'Save failed'); }
     finally { setSaving(false); }
   }
@@ -381,11 +443,58 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     setRefSnapshot(loadedSnapshot);
     setOverrideConfirmed(!!inp.manualOverrideConfirmed);
     setOverrideAckKey(inp.manualOverrideConfirmed ? JSON.stringify(loadedOverrides) : "");
+    const loadedType = inp.costingType === 'pc' ? 'pc' : 'regular';
+    setCostingType(loadedType);
+    setCmfMode(inp.cmfMode === 'manual' ? 'manual' : 'auto');
+    setCmfManual(inp.cmfManualOverride == null ? '' : String(inp.cmfManualOverride));
+    if (loadedType !== 'pc') {
+      setLastRegularCommission(String(inp.commission ?? 1000));
+      setLastRegularSi(String(((inp.siPercent ?? 0) * 100) || 3));
+    }
+    if (inp.ruleConfigSnapshot) setRuleConfig(inp.ruleConfigSnapshot as any);
     setVehicleMatchNote('Loaded saved costing snapshot. Vehicle values come from the saved record; re-select a published vehicle to refresh from reference data.');
     setSaveMsg(`Loaded ${row.costing_code || row.id}`);
   }
 
   function duplicate() { setSavedId(''); setSavedCode(''); setSaveMsg('Duplicated as new draft (unsaved). Save to create a new costing record.'); }
+
+  function printCosting() {
+    if (!hasSelectedVehicle) { setSaveMsg('Select a vehicle before printing.'); return; }
+    const key = `costing-print:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+    const snapshot = {
+      costing_code: savedCode || 'DRAFT',
+      customer_name: customerName || selectedLead?.prospect_name || '',
+      mp_name: mpName,
+      group_name: groupName,
+      costing_date: costingDate,
+      notes,
+      ruleConfig,
+      input,
+      result,
+    };
+    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    window.open(`/print/costing?draftKey=${encodeURIComponent(key)}&autoprint=1`, '_blank', 'noopener,noreferrer');
+  }
+
+  function onCostingTypeChange(next: 'regular'|'pc') {
+    if (next === costingType) return;
+    if (next === 'pc') {
+      if (costingType === 'regular') {
+        setLastRegularCommission(commission || '0');
+        setLastRegularSi(si || '3');
+      }
+      setCostingType('pc');
+      setCommission('0');
+      setSi('0');
+      setCmfMode('auto');
+      return;
+    }
+    // back to regular
+    setCostingType('regular');
+    setCommission(lastRegularCommission || '1000');
+    setSi(lastRegularSi || '3');
+    setCmfMode('auto');
+  }
 
   return (
     <div className="space-y-4">
@@ -393,113 +502,178 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
         <span>Reference: {refs?.version ? <strong className="text-foreground">{refs.version.name}</strong> : 'No published reference version (admin import required)'}</span>
         {refErr ? <span className="text-destructive">{refErr}</span> : null}
         {savedCode ? <span>Loaded: <strong className="text-foreground">{savedCode}</strong></span> : null}
+        <span>Costing type: <strong className="text-foreground">{costingType === 'pc' ? 'Package Commission (PC)' : 'Regular'}</strong></span>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1.1fr_.9fr]">
         <Card>
           <CardHeader><CardTitle>Inputs</CardTitle></CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1 sm:col-span-2"><Label>Existing prospect (C-number)</Label>
-              <Select value={leadId} onChange={(e) => {
-                const nextId = e.target.value;
-                setLeadId(nextId);
-                const l = leads.find(x=>x.id===nextId);
-                if (l){ setCustomerName(l.prospect_name); }
-                setSelectedVehicleId("");
-                setRefSnapshot(null);
-                setVehicleMatchNote(null);
-                clearVehicleReferenceFields();
-                if (l?.preferred_model) {
-                  autoMatchPreferred(l.preferred_model);
-                } else {
-                  setVehicleName("");
-                  setVehicleQuery("");
-                }
-              }}>
-                <option value="">Standalone / select prospect</option>
-                {leads.map((l) => <option key={l.id} value={l.id}>{l.lead_code} — {l.prospect_name}</option>)}
-              </Select>
+          <CardContent className="space-y-4">
+
+            <div className="space-y-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Customer & Vehicle</div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1 sm:col-span-2"><Label>Existing prospect (C-number)</Label>
+                  <Select value={leadId} onChange={(e) => {
+                    const nextId = e.target.value;
+                    setLeadId(nextId);
+                    const l = leads.find(x=>x.id===nextId);
+                    if (l){ setCustomerName(l.prospect_name); }
+                    setSelectedVehicleId("");
+                    setRefSnapshot(null);
+                    setVehicleMatchNote(null);
+                    clearVehicleReferenceFields();
+                    if (l?.preferred_model) { autoMatchPreferred(l.preferred_model); } else { setVehicleName(""); setVehicleQuery(""); }
+                  }}>
+                    <option value="">Standalone / select prospect</option>
+                    {leads.map((l) => <option key={l.id} value={l.id}>{l.lead_code} — {l.prospect_name}</option>)}
+                  </Select>
+                </div>
+                <div className="space-y-1"><Label>Customer name</Label><Input value={customerName} onChange={e=>setCustomerName(e.target.value)} placeholder={selectedLead?.prospect_name ?? "Customer name"} /></div>
+                <div className="space-y-1"><Label>Marketing Professional</Label><Input value={mpName} readOnly /></div>
+                <div className="space-y-1"><Label>Group</Label><Input value={groupName} onChange={e=>setGroupName(e.target.value)} placeholder="Group / branch" /></div>
+                <div className="space-y-1"><Label>Costing date</Label><Input type="date" value={costingDate} onChange={e=>setCostingDate(e.target.value)} /></div>
+                <div className="sm:col-span-2">
+                  <VehicleCombobox
+                    vehicles={vehicles}
+                    valueId={selectedVehicleId}
+                    query={vehicleQuery}
+                    onQueryChange={(v)=>{ setVehicleQuery(v); if (!v.trim()) { clearVehicleReferenceFields(); setVehicleName(""); setVehicleMatchNote(null); } }}
+                    onSelect={(v)=>{ if (v) applyVehicle(v); else { clearVehicleReferenceFields(); setVehicleName(vehicleQuery); } }}
+                    disabled={!refs?.version}
+                    helperText={vehicleMatchNote || (!refs?.version ? "No published workbook reference loaded. Admin must publish costing reference data first." : "Selecting a vehicle auto-populates SRP, dealer price, and reference-backed costs.")}
+                  />
+                </div>
+                <div className="space-y-1"><Label>SRP (auto)</Label><Input type="number" value={srp} readOnly className="bg-muted/40" /></div>
+                <div className="space-y-1"><Label>Down payment %</Label><Input type="number" value={dp} onChange={e=>setDp(e.target.value)} /></div>
+              </div>
             </div>
-            {ambiguousReferenceWarnings.length > 0 && <div className="sm:col-span-2 rounded-md border border-red-200 bg-red-50 p-2 text-[12px] text-red-800"><div className="font-medium">Incomplete/ambiguous reference inputs (must be confirmed before relying on result)</div><ul className="list-disc pl-5">{ambiguousReferenceWarnings.map((w,i)=><li key={i}>{w}</li>)}</ul></div>}
-            <div className="space-y-1"><Label>Customer name</Label><Input value={customerName} onChange={e=>setCustomerName(e.target.value)} placeholder={selectedLead?.prospect_name ?? "Customer name"} /></div>
-            <div className="space-y-1"><Label>Group</Label><Input value={groupName} onChange={e=>setGroupName(e.target.value)} placeholder="Group / branch" /></div>
-            <div className="space-y-1"><Label>Costing date</Label><Input type="date" value={costingDate} onChange={e=>setCostingDate(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Marketing Professional</Label><Input value={mpName} readOnly /></div>
 
-            <VehicleCombobox
-              vehicles={vehicles}
-              valueId={selectedVehicleId}
-              query={vehicleQuery}
-              onQueryChange={(v)=>{ setVehicleQuery(v); if (!v.trim()) { clearVehicleReferenceFields(); setVehicleName(""); setVehicleMatchNote(null); } }}
-              onSelect={(v)=>{ if (v) applyVehicle(v); else { clearVehicleReferenceFields(); setVehicleName(vehicleQuery); } }}
-              disabled={!refs?.version}
-              helperText={vehicleMatchNote || (!refs?.version ? "No published workbook reference loaded. Admin must publish costing reference data first." : "Selecting a vehicle auto-populates SRP, dealer price, and reference-backed costs.")}
-            />
-            <div className="space-y-1"><Label>Model group</Label><Select value={group} onChange={e=>setGroup(e.target.value as "1"|"2")}><option value="1">Group 1</option><option value="2">Group 2</option></Select></div>
-            <div className="space-y-1"><Label>SRP</Label><Input type="number" value={srp} onChange={e=>setSrp(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Dealer price</Label><Input type="number" value={dealerPrice} onChange={e=>setDealerPrice(e.target.value)} /></div>
-
-            <div className="space-y-1"><Label>Bank</Label>
-              <Select value={bankName} onChange={e=>{ const b=e.target.value; setBankName(b); const first=(refs?.bankRates||[]).find((r:any)=>r.bank_name===b && r.is_available); if(first) applyBankTerm(b, Number(first.term_months)); }}>
-                <option value="">Select bank</option>
-                {bankNames.map((b)=><option key={b} value={b}>{b}</option>)}
-              </Select>
+            <div className="space-y-3 border-t pt-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Financing Details</div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1"><Label>Costing type</Label>
+                  <Select value={costingType} onChange={e=>onCostingTypeChange(e.target.value as 'regular'|'pc')}>
+                    <option value="regular">Regular</option>
+                    <option value="pc">Package Commission (PC)</option>
+                  </Select>
+                </div>
+                <div className="space-y-1"><Label>Bank</Label>
+                  <Select value={bankName} onChange={e=>{ const b=e.target.value; setBankName(b); const first=(refs?.bankRates||[]).find((r:any)=>r.bank_name===b && r.is_available); if(first) applyBankTerm(b, Number(first.term_months)); }}>
+                    <option value="">Select bank</option>
+                    {bankNames.map((b)=><option key={b} value={b}>{b}</option>)}
+                  </Select>
+                </div>
+                <div className="space-y-1"><Label>Term (months)</Label>
+                  <Select value={term} onChange={e=>applyBankTerm(bankName, Number(e.target.value))}>
+                    <option value={term}>{term || 'Select term'}</option>
+                    {availableTerms.map((r:any)=>(<option key={`${r.bank_name}-${r.term_months}`} value={String(r.term_months)} disabled={!r.is_available}>{r.term_months} mo {r.is_available ? '' : '(missing rate - unavailable)'}</option>))}
+                  </Select>
+                </div>
+                <div className="space-y-1"><Label>Sales incentive (SI) %</Label>
+                  <Input type="number" step="0.01" value={costingType === 'pc' ? '0' : si} onChange={e=>setSi(e.target.value)} disabled={costingType==='pc'} />
+                  {costingType==='pc' ? <div className="text-[11px] text-muted-foreground">PC mode sets SI to 0%.</div> : null}
+                </div>
+                <div className="space-y-1 sm:col-span-2"><Label>CMF (auto-calculated)</Label>
+                  <div className="flex gap-2">
+                    <Input type="number" value={effectiveCmfDisplay} onChange={e=>{ setCmfMode('manual'); setCmfManual(e.target.value); setCmf(e.target.value); }} />
+                    {cmfMode === 'manual' ? (
+                      <Button type="button" variant="outline" onClick={()=>{ setCmfMode('auto'); setCmfManual(''); setCmf(String(result.cmfAutoAmount ?? result.cmf ?? 0)); }}>Reset to Auto</Button>
+                    ) : null}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {cmfMode === 'manual' ? 'Manual override active. Click “Reset to Auto” to use the verified formula.' : (result.cmfRuleLabel ? `Automatic: ${result.cmfRuleLabel}.` : 'No verified CMF formula for selected bank. Enter manually.')}
+                  </div>
+                </div>
+                {selectedBankRate && !selectedBankRate.is_available ? <div className="sm:col-span-2 text-[11px] text-amber-700">Selected bank/term has missing rate data and is marked unavailable.</div> : null}
+                {ambiguousReferenceWarnings.length > 0 && <div className="sm:col-span-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-[12px] text-amber-800"><div className="font-medium">Check before relying on result</div><ul className="list-disc pl-5">{ambiguousReferenceWarnings.map((w,i)=><li key={i}>{w}</li>)}</ul></div>}
+                {costingType === 'pc' && !result.pcRuleConfigured ? <div className="sm:col-span-2 rounded-md border border-red-200 bg-red-50 p-2 text-[12px] text-red-800">Package Commission Net DI rule is not configured by admin (needs confirmation: 1% of SRP or 1% of Amount Financed). You can save a draft, but this PC costing is not financially validated and must not be treated as an approved discount limit.</div> : null}
+              </div>
             </div>
-            <div className="space-y-1"><Label>Term (months)</Label>
-              <Select value={term} onChange={e=>applyBankTerm(bankName, Number(e.target.value))}>
-                <option value={term}>{term || 'Select term'}</option>
-                {availableTerms.map((r:any)=>(<option key={`${r.bank_name}-${r.term_months}`} value={String(r.term_months)} disabled={!r.is_available}>{r.term_months} mo {r.is_available ? '' : '(missing rate - unavailable)'}</option>))}
-              </Select>
+
+            <div className="space-y-3 border-t pt-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Discounts & Income Target</div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1"><Label>Target unit income</Label><Select value={target} onChange={e=>setTarget(e.target.value as "0.0126"|"0.01")}><option value="0.0126">1.26% (default)</option><option value="0.01">1.00%</option></Select></div>
+                <div className="space-y-1"><Label>Discount mode</Label><Select value={mode} onChange={e=>setMode(e.target.value as "automatic"|"manual")}><option value="automatic">Automatic</option><option value="manual">Manual</option></Select></div>
+                <div className="space-y-1"><Label>Dealer obligated discount</Label><Input type="number" value={mode==="automatic"?String(result.suggestedDealerObligatedDiscount):dealerDiscount} onChange={e=>setDealerDiscount(e.target.value)} readOnly={mode==="automatic"} /></div>
+                <div className="space-y-1"><Label>Additional discount</Label><Input type="number" value={additionalDiscount} onChange={e=>setAdditionalDiscount(e.target.value)} /></div>
+                <div className="sm:col-span-2 text-[12px] text-muted-foreground">
+                  Suggested max additional discount: <strong className="text-foreground">{result.maxAdditionalDiscount == null ? 'N/A (rule/confirmation required)' : `₱ ${peso(result.maxAdditionalDiscount)}`}</strong>
+                  {result.maxAdditionalDiscount != null && n(additionalDiscount) > result.maxAdditionalDiscount ? <span className="ml-2 text-amber-700">Requested discount exceeds suggested maximum.</span> : null}
+                </div>
+              </div>
             </div>
-            <div className="space-y-1"><Label>AOR %</Label><Input type="number" step="0.0001" value={aor} onChange={e=>setAor(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Total DI+SI %</Label><Input type="number" step="0.0001" value={diSi} onChange={e=>setDiSi(e.target.value)} /></div>
-            {selectedBankRate && !selectedBankRate.is_available ? <div className="sm:col-span-2 text-[11px] text-amber-700">Selected bank/term has missing rate data and is marked unavailable.</div> : null}
 
-            <div className="space-y-1"><Label>Down payment %</Label><Input type="number" value={dp} onChange={e=>setDp(e.target.value)} /></div>
-            <div className="space-y-1"><Label>SI %</Label><Input type="number" step="0.01" value={si} onChange={e=>setSi(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Target unit income</Label><Select value={target} onChange={e=>setTarget(e.target.value as "0.0126"|"0.01")}><option value="0.0126">1.26% (default)</option><option value="0.01">1.00%</option></Select></div>
-            <div className="space-y-1"><Label>Discount mode</Label><Select value={mode} onChange={e=>setMode(e.target.value as "automatic"|"manual")}><option value="automatic">Automatic</option><option value="manual">Manual</option></Select></div>
-            <div className="space-y-1"><Label>Dealer obligated discount</Label><Input type="number" value={mode==="automatic"?String(result.suggestedDealerObligatedDiscount):dealerDiscount} onChange={e=>setDealerDiscount(e.target.value)} readOnly={mode==="automatic"} /></div>
-            <div className="space-y-1"><Label>Additional discount</Label><Input type="number" value={additionalDiscount} onChange={e=>setAdditionalDiscount(e.target.value)} /></div>
+            <div className="space-y-3 border-t pt-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Accessories & Freebies (reference-backed)</div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1"><Label>LTO</Label><Input type="number" value={lto} onChange={e=>setLto(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Insurance (free/cost)</Label><Input type="number" value={insurance} onChange={e=>setInsurance(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Tint</Label><Input type="number" value={tint} onChange={e=>setTint(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Full windshield tint</Label><Input type="number" value={fws} onChange={e=>setFws(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Seat cover</Label><Input type="number" value={seatCover} onChange={e=>setSeatCover(e.target.value)} /></div>
+                <div className="space-y-1"><Label>EWD</Label><Input type="number" value={ewd} onChange={e=>setEwd(e.target.value)} /></div>
+                <div className="space-y-1"><Label>DOAF</Label><Input type="number" value={doaf} onChange={e=>setDoaf(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Extended warranty</Label><Input type="number" value={ew} onChange={e=>setEw(e.target.value)} /></div>
+                <div className="space-y-1"><Label>PDI/GAS/PMS</Label><Input type="number" value={pdi} onChange={e=>setPdi(e.target.value)} /></div>
+                <div className="space-y-1"><Label>Paid accessories (customer cash add)</Label><Input type="number" value={paidAccessories} onChange={e=>setPaidAccessories(e.target.value)} /></div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">Values auto-populate from the published vehicle/reference when available. You may adjust only with confirmation when saving.</p>
+            </div>
 
-            <div className="space-y-1"><Label>Commission</Label><Input type="number" value={commission} onChange={e=>setCommission(e.target.value)} /></div>
-            <div className="space-y-1"><Label>CMF (net)</Label><Input type="number" value={cmf} onChange={e=>setCmf(e.target.value)} /></div>
-            <div className="space-y-1"><Label>TMP rebate</Label><Input type="number" value={tmpRebate} onChange={e=>setTmpRebate(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Toyota Insure subsidy</Label><Input type="number" value={toyotaInsureSubsidy} onChange={e=>setToyotaInsureSubsidy(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Additional rebate</Label><Input type="number" value={additionalRebate} onChange={e=>setAdditionalRebate(e.target.value)} /></div>
-            <div className="space-y-1"><Label>CIF cash promo</Label><Input type="number" value={cif} onChange={e=>setCif(e.target.value)} /></div>
+            <div className="space-y-3 border-t pt-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Notes</div>
+              <Textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={3} placeholder="Internal costing remarks / approval notes" />
+            </div>
 
-            <div className="space-y-1"><Label>LTO</Label><Input type="number" value={lto} onChange={e=>setLto(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Insurance (free/cost)</Label><Input type="number" value={insurance} onChange={e=>setInsurance(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Dealer insurance expense</Label><Input type="number" value={dealerInsExpense} onChange={e=>setDealerInsExpense(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Tint</Label><Input type="number" value={tint} onChange={e=>setTint(e.target.value)} /></div>
-            <div className="space-y-1"><Label>FWS</Label><Input type="number" value={fws} onChange={e=>setFws(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Seat cover</Label><Input type="number" value={seatCover} onChange={e=>setSeatCover(e.target.value)} /></div>
-            <div className="space-y-1"><Label>EWD</Label><Input type="number" value={ewd} onChange={e=>setEwd(e.target.value)} /></div>
-            <div className="space-y-1"><Label>DOAF</Label><Input type="number" value={doaf} onChange={e=>setDoaf(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Extended warranty</Label><Input type="number" value={ew} onChange={e=>setEw(e.target.value)} /></div>
-            <div className="space-y-1"><Label>PDI/GAS/PMS</Label><Input type="number" value={pdi} onChange={e=>setPdi(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Paid accessories (cash-out add)</Label><Input type="number" value={paidAccessories} onChange={e=>setPaidAccessories(e.target.value)} /></div>
-            <div className="space-y-1 sm:col-span-2"><Label>Notes</Label><Textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={2} /></div>
+            <div className="border-t pt-3">
+              <button type="button" className="text-[12px] font-medium underline underline-offset-2" onClick={()=>setShowAdvanced(v=>!v)}>
+                {showAdvanced ? 'Hide' : 'Show'} Advanced Financial Details
+              </button>
+              {showAdvanced && (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1"><Label>Dealer price (reference)</Label><Input type="number" value={dealerPrice} onChange={e=>setDealerPrice(e.target.value)} /></div>
+                  <div className="space-y-1"><Label>Model group</Label><Select value={group} onChange={e=>setGroup(e.target.value as "1"|"2")}><option value="1">Group 1</option><option value="2">Group 2</option></Select></div>
+                  <div className="space-y-1"><Label>AOR % (reference)</Label><Input type="number" step="0.0001" value={aor} onChange={e=>setAor(e.target.value)} /></div>
+                  <div className="space-y-1"><Label>Total DI+SI % (reference)</Label><Input type="number" step="0.0001" value={diSi} onChange={e=>setDiSi(e.target.value)} /></div>
+                  <div className="space-y-1"><Label>Commission</Label><Input type="number" value={costingType==='pc' ? '0' : commission} onChange={e=>setCommission(e.target.value)} disabled={costingType==='pc'} /></div>
+                  <div className="space-y-1"><Label>CMF (net, effective)</Label><Input type="number" value={String(result.cmf)} readOnly className="bg-muted/40" /></div>
+                  <div className="space-y-1"><Label>TMP rebate</Label><Input type="number" value={tmpRebate} onChange={e=>setTmpRebate(e.target.value)} /></div>
+                  <div className="space-y-1"><Label>Toyota Insure subsidy</Label><Input type="number" value={toyotaInsureSubsidy} onChange={e=>setToyotaInsureSubsidy(e.target.value)} /></div>
+                  <div className="space-y-1"><Label>Dealer insurance expense</Label><Input type="number" value={dealerInsExpense} onChange={e=>setDealerInsExpense(e.target.value)} /></div>
+                  <div className="space-y-1"><Label>Additional rebate</Label><Input type="number" value={additionalRebate} onChange={e=>setAdditionalRebate(e.target.value)} /></div>
+                  <div className="space-y-1"><Label>CIF cash promo</Label><Input type="number" value={cif} onChange={e=>setCif(e.target.value)} /></div>
+                  <div className="sm:col-span-2 rounded-md border bg-muted/20 p-2 text-[12px]">
+                    <div>Gross margin: ₱ {peso(result.grossMargin)} | Net margin: ₱ {peso(result.netMargin)}</div>
+                    <div>Unit income: ₱ {peso(result.unitIncome)} ({pct(result.unitIncomePercent)})</div>
+                    <div>Gross DI: ₱ {peso(result.grossDi)} | Net DI: ₱ {peso(result.netDi)}</div>
+                    <div>Total income before direct/indirect/admin: ₱ {peso(result.totalIncomeBeforeExpenses)}</div>
+                    <div>CMF source: {result.cmfSource}{result.cmfRuleLabel ? ` (${result.cmfRuleLabel})` : ''}</div>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {Object.keys(overrides).length > 0 && (
-              <div className="sm:col-span-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-[12px] text-amber-900">
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-[12px] text-amber-900">
                 <div className="font-medium">Manual overrides detected (reference-backed values changed)</div>
                 <ul className="list-disc pl-5">{Object.entries(overrides).slice(0,8).map(([k,v])=><li key={k}><span className="font-mono">{k}</span>: {String(v.from ?? '—')} → {String(v.to ?? '—')}</li>)}</ul>
                 <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={overrideConfirmedForCurrent} onChange={e=>{ setOverrideConfirmed(e.target.checked); setOverrideAckKey(e.target.checked ? overrideKey : ""); }} /> I confirm these manual overrides for this costing snapshot.</label>
               </div>
             )}
-            <div className="sm:col-span-2 flex flex-wrap gap-2 pt-2">
+
+            <div className="flex flex-wrap gap-2 pt-2 border-t">
               <Button type="button" onClick={()=>save(false)} disabled={saving}>{saving ? 'Saving…' : (savedId ? 'Save changes' : 'Save costing')}</Button>
               <Button type="button" variant="outline" onClick={()=>save(true)} disabled={saving}>Save as new revision</Button>
               <Button type="button" variant="outline" onClick={duplicate}>Duplicate</Button>
-              <Button type="button" variant="outline" onClick={()=>window.print()}>Print / Save as PDF</Button>
+              <Button type="button" variant="outline" onClick={printCosting}>Print / Save as PDF</Button>
               {saveMsg ? <span className="text-[12px] text-muted-foreground self-center">{saveMsg}</span> : null}
             </div>
           </CardContent>
         </Card>
 
-        <div className="space-y-4">
+        <div className="space-y-4 xl:sticky xl:top-4 self-start">
           <Card>
             <CardHeader><CardTitle>Key results</CardTitle></CardHeader>
             <CardContent className="text-[13px]">
@@ -509,8 +683,8 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3">
-                  <div><div className="text-muted-foreground">Total customer cash-out</div><div className="text-lg font-semibold">₱ {peso(result.totalCashOut)}</div></div>
-                  <div><div className="text-muted-foreground">Monthly amortization</div><div className="text-lg font-semibold">₱ {peso(result.monthlyAmortization)}</div></div>
+                  <div className="rounded-md border bg-muted/20 p-2"><div className="text-muted-foreground">Total customer cash-out</div><div className="text-xl font-semibold">₱ {peso(result.totalCashOut)}</div></div>
+                  <div className="rounded-md border bg-muted/20 p-2"><div className="text-muted-foreground">Monthly amortization</div><div className="text-xl font-semibold">₱ {peso(result.monthlyAmortization)}</div></div>
                   <div><div className="text-muted-foreground">Gross SI</div><div className="font-medium">₱ {peso(result.grossSi)}</div></div>
                   <div><div className="text-muted-foreground">Estimated MP incentive</div><div className="font-medium">₱ {peso(result.estimatedMpSalesIncentive)}</div></div>
                   <div><div className="text-muted-foreground">Amount financed</div><div className="font-medium">₱ {peso(result.amountFinanced)}</div></div>
@@ -528,31 +702,21 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
                 <>
                   <div>Suggested dealer obligated discount: <strong>₱ {peso(result.suggestedDealerObligatedDiscount)}</strong> ({mode} mode)</div>
                   <div>Actual unit income: <strong>₱ {peso(result.unitIncome)}</strong> ({pct(result.unitIncomePercent)} of SRP)</div>
-                  <div>Required income ({pct(input.targetUnitIncomePercent)} SRP): ₱ {peso(result.requiredIncomeAmount)}</div>
-                  <div>Dynamic income baseline: {baseline ? `₱ ${peso(baseline)}` : "N/A (SI below 1%)"}</div>
+                  <div>Target: {pct(input.targetUnitIncomePercent)} of SRP (₱ {peso(result.requiredIncomeAmount)})</div>
+                  <div>Net DI: ₱ {peso(result.netDi)} {result.passesNetDiVsGrossSi ? "✓" : "⚠ check"} {result.costingType==='pc' ? '(PC rule applies)' : '(vs 2x gross SI)'}</div>
+                  <div>CMF: ₱ {peso(result.cmf)} <span className="text-muted-foreground">({result.cmfSource}{result.cmfRuleLabel ? `, ${result.cmfRuleLabel}` : ''})</span></div>
                   <div>Max additional discount: {result.maxAdditionalDiscount == null ? "N/A" : `₱ ${peso(result.maxAdditionalDiscount)}`}</div>
-                  <div>Net DI: ₱ {peso(result.netDi)} {result.passesNetDiVsGrossSi ? "✓ >= 2x gross SI" : "⚠ below 2x gross SI"}</div>
-                  <div>Manager approval (1% net-of-VAT sales note): {result.needsManagerApproval ? "Required / review" : "Not triggered by 1% net-of-VAT threshold"}</div>
+                  {result.needsManagerApproval ? <div className="text-amber-700">Manager approval/review: unit income is below 1% net-of-VAT sales reference.</div> : <div className="text-emerald-700">Manager 1% net-of-VAT reference: not triggered.</div>}
                   {result.warnings.length ? <ul className="list-disc pl-5 text-amber-700 dark:text-amber-300">{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul> : <div className="text-emerald-700 dark:text-emerald-300">No validation warnings.</div>}
                 </>
               )}
             </CardContent>
           </Card>
-          <Card className="print:block">
-            <CardHeader><CardTitle>Manager costing summary (printable)</CardTitle></CardHeader>
-            <CardContent className="text-[12px] space-y-1">
-              <div className="font-semibold text-center">Regular Financing (Manager&apos;s Copy)</div>
-              <div>Customer: {customerName || selectedLead?.prospect_name || "—"} | MP: {mpName || "—"} | Unit: {vehicleName || "—"}</div>
-              <div>Group: {groupName || "—"} | Date: {costingDate || "—"} | Bank: {bankName || "—"} | Term: {input.termMonths} | AOR: {pct(input.aorPercent)}</div>
-              <div>SRP: ₱ {peso(input.srp)} | Dealer price: ₱ {peso(input.dealerPrice)} | Gross margin: ₱ {peso(result.grossMargin)}</div>
-              <div>Total discounts: ₱ {peso(result.totalDiscounts)} | Net margin: ₱ {peso(result.netMargin)}</div>
-              <div>Downpayment: ₱ {peso(result.grossDownPayment)} | AF: ₱ {peso(result.amountFinanced)} | DP%: {pct(input.downPaymentPercent)}</div>
-              <div>Gross SI: ₱ {peso(result.grossSi)} | Gross DI: ₱ {peso(result.grossDi)} | Net DI: ₱ {peso(result.netDi)} | CMF: ₱ {peso(input.netCmf)}</div>
-              <div>Monthly amortization: ₱ {peso(result.monthlyAmortization)} | Total cash-out: ₱ {peso(result.totalCashOut)}</div>
-              <div>Unit income: ₱ {peso(result.unitIncome)} ({pct(result.unitIncomePercent)}) | Income before direct/indirect/admin: ₱ {peso(result.totalIncomeBeforeExpenses)}</div>
-              <div>Suggested dealer discount: ₱ {peso(result.suggestedDealerObligatedDiscount)} | Max addl discount: {result.maxAdditionalDiscount == null ? 'N/A' : `₱ ${peso(result.maxAdditionalDiscount)}`}</div>
-              {notes ? <div>Notes: {notes}</div> : null}
-              <div className="pt-2 text-muted-foreground">Confidential internal costing. Do not share with customer.</div>
+          <Card className="print:hidden">
+            <CardHeader><CardTitle>Document</CardTitle></CardHeader>
+            <CardContent className="text-[12px] space-y-2">
+              <p className="text-muted-foreground">Use the isolated print view for the Manager&apos;s Copy (no CRM sidebar/controls). It uses the current computed values.</p>
+              <Button type="button" variant="outline" onClick={printCosting}>Open Manager&apos;s Costing Print View</Button>
             </CardContent>
           </Card>
         </div>
@@ -571,7 +735,10 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
                   <td className="py-1 pr-2">{r.vehicle_name || ''}</td>
                   <td className="py-1 pr-2">{r.customer_name || ''}</td>
                   <td className="py-1 pr-2">{r.bank_name || ''} {r.term_months ? `${r.term_months}m` : ''}</td>
-                  <td className="py-1 pr-2"><button className="underline text-brand" onClick={()=>loadCosting(r.id)}>Load</button></td>
+                  <td className="py-1 pr-2 space-x-2">
+                    <button className="underline text-brand" onClick={()=>loadCosting(r.id)}>Load</button>
+                    <button className="underline text-brand" onClick={()=>window.open(`/print/costing?id=${encodeURIComponent(r.id)}&autoprint=1`,'_blank','noopener,noreferrer')}>Print</button>
+                  </td>
                 </tr>
               ))}
               {history.length===0 ? <tr><td colSpan={6} className="py-2 text-muted-foreground">No saved costings yet.</td></tr> : null}
