@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { renderDocxTemplate } from "@/lib/quotations/docx-template";
+import { computeCashQuotationTotals, computeFinancingQuotationTotals, parseInsuranceInput } from "@/lib/quotations/insurance";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -23,6 +24,22 @@ export async function POST(req: Request) {
     const make = String(body.make || "TOYOTA").replace(/\s+/g, " ").trim();
     const variantRaw = String(body.variant || body.vehicle_name || "").replace(/\s+/g, " ").trim();
     const variant = variantRaw.replace(new RegExp(`^${make}\\s+`, "i"), "").replace(/\bTOYOTA\b/ig, " ").replace(/\s+/g, " ").trim();
+    const cashTotals = computeCashQuotationTotals({
+      unitPrice: Number(body.unit_price ?? 0),
+      discountAmount: Number(body.discount_amount ?? 0),
+      ltoAmount: Number(body.lto_amount ?? 0),
+      insuranceText: body.insurance_text,
+    });
+    const finTotals = computeFinancingQuotationTotals({
+      grossCashOut: Number(body.total_dp ?? 0),
+      insuranceText: body.insurance_text,
+    });
+    const insuranceParsed = parseInsuranceInput(body.insurance_text);
+    const insuranceDisplay = insuranceParsed.kind === "amount"
+      ? `- PHP ${peso(Number(insuranceParsed.amount || 0))}`
+      : String(body.insurance_text || (type === "cash" ? "c/o MAA" : (body.lto_text || "F R E E")));
+    const cashTotal = type === "cash" ? cashTotals.netCashOut : Number(body.total_price ?? 0);
+    const financingTotalDp = finTotals.netCashOut;
     const values: Record<string, string> = {
       DATE: date,
       CUSTOMER_NAME: String(body.customer_name || "").trim(),
@@ -32,10 +49,10 @@ export async function POST(req: Request) {
       UNIT_PRICE: peso(body.unit_price),
       LTO_YEARS: String(body.lto_years || 3),
       LTO_AMOUNT: peso(body.lto_amount),
-      INSURANCE_TEXT: body.insurance_text || "c/o MAA",
+      INSURANCE_TEXT: insuranceDisplay,
       DISCOUNT_TEXT: body.discount_amount ? `(${peso(body.discount_amount)})` : "(0.00)",
-      TOTAL_PRICE: peso(body.total_price),
-      TOTAL_CASH_OUT: peso(body.total_price),
+      TOTAL_PRICE: peso(cashTotal),
+      TOTAL_CASH_OUT: peso(cashTotal),
       COLOR_OPTIONS: body.color_options || "Subject to availability",
       WARRANTY_YEARS: String(body.warranty_years || 5),
       MP_NAME: body.mp_name || "",
@@ -46,7 +63,8 @@ export async function POST(req: Request) {
       DP_PERCENT: String(body.dp_percent ?? ""),
       DP_AMOUNT: peso(body.dp_amount),
       LTO_TEXT: body.lto_text || "F R E E",
-      TOTAL_DP: peso(body.total_dp),
+      INSURANCE_DISPLAY: insuranceDisplay,
+      TOTAL_DP: peso(type === "financing" ? financingTotalDp : body.total_dp),
       TERM_YEARS: String(body.term_years || Math.round(Number(body.term_months || 60)/12)),
       TERM_MONTHS: String(body.term_months || ""),
       MONTHLY_AMORT: peso(body.monthly_amortization),

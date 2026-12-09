@@ -1,4 +1,6 @@
 
+import { computeCashQuotationTotals, computeFinancingQuotationTotals } from "@/lib/quotations/insurance";
+
 function peso(n: number | null | undefined) {
   const v = Number(n ?? 0);
   return v.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -39,6 +41,19 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
   const variant = String(p.variant || "").replace(/\bTOYOTA\b/ig, " ").replace(/\s+/g, " ").trim();
   const modelLine = `${p.model_year || ""} ${make} ${variant}`.replace(/\s+/g, " ").trim();
   const discount = Number(p.discount_amount || 0);
+  const cash = computeCashQuotationTotals({
+    unitPrice: Number(p.unit_price || 0),
+    discountAmount: discount,
+    ltoAmount: Number(p.lto_amount || 0),
+    insuranceText: p.insurance_text,
+  });
+  const cashInsuranceDisplay = cash.insurance.kind === "amount" ? `- PHP ${peso(cash.insuranceDeduction)}` : (p.insurance_text || "c/o MAA");
+  const cashInsuranceLabel = cash.insurance.kind === "amount" ? "COMPREHENSIVE INSURANCE (DEDUCTION)" : "COMPREHENSIVE INSURANCE";
+  const cashTotal = cash.netCashOut;
+  const fin = computeFinancingQuotationTotals({ grossCashOut: Number(p.total_dp || 0), insuranceText: p.insurance_text });
+  const finInsuranceDisplay = fin.insurance.kind === "amount" ? `- PHP ${peso(fin.insuranceDeduction)}` : (p.insurance_text || p.lto_text || "F R E E");
+  const finInsuranceLabel = fin.insurance.kind === "amount" ? "1YR COMPREHENSIVE INSURANCE w/ TPL (DEDUCTION)" : "1YR COMPREHENSIVE INSURANCE w/ TPL";
+  const finTotalDp = fin.netCashOut;
   return (
     <div className="q-sheet">
       <style>{`
@@ -87,18 +102,18 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
           {p.type === "cash" ? (
             <>
               <tr><td className="label">{p.lto_years || 3} YRS LTO REGISTRATION</td><td className="value">PHP {peso(p.lto_amount)}</td></tr>
-              <tr><td className="label">COMPREHENSIVE INSURANCE</td><td className="value">{p.insurance_text || "c/o MAA"}</td></tr>
               <tr><td className="label">DISCOUNT</td><td className="value">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
-              <tr className="total"><td className="label">TOTAL</td><td className="value">PHP {peso(p.total_price)}</td></tr>
+              <tr><td className="label">{cashInsuranceLabel}</td><td className="value">{cashInsuranceDisplay}</td></tr>
+              <tr className="total"><td className="label">TOTAL CASH-OUT</td><td className="value">PHP {peso(cashTotal)}</td></tr>
             </>
           ) : (
             <>
               <tr><td className="label">{p.dp_percent ?? ""}% DOWN PAYMENT</td><td className="value">PHP {peso(p.dp_amount)}</td></tr>
               <tr><td className="label">LTO REGISTRATION</td><td className="value">{p.lto_text || "F R E E"}</td></tr>
-              <tr><td className="label">1YR COMPREHENSIVE INSURANCE w/ TPL</td><td className="value">{p.lto_text || "F R E E"}</td></tr>
+              <tr><td className="label">{finInsuranceLabel}</td><td className="value">{finInsuranceDisplay}</td></tr>
               <tr><td className="label">BANK FEES</td><td className="value">{p.lto_text || "F R E E"}</td></tr>
               <tr><td className="label">DISCOUNT</td><td className="value">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
-              <tr className="total"><td className="label">TOTAL DOWN PAYMENT</td><td className="value">PHP {peso(p.total_dp)}</td></tr>
+              <tr className="total"><td className="label">TOTAL DOWN PAYMENT</td><td className="value">PHP {peso(finTotalDp)}</td></tr>
               <tr className="total"><td className="label">{p.term_years || Math.round(Number(p.term_months||0)/12) || ""} YRS AMORTIZATION</td><td className="value">PHP {peso(p.monthly_amortization)}</td></tr>
             </>
           )}
