@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { VehicleCombobox } from "@/components/costing/vehicle-combobox";
+import { resolveVehicleSelection, vehicleLabel, type RefVehicle } from "@/lib/costing/vehicle-match";
 
 type LeadPick = { id: string; lead_code: string; prospect_name: string; preferred_model: string | null };
 
@@ -36,7 +38,8 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
   const [groupName, setGroupName] = useState("");
   const [costingDate, setCostingDate] = useState(new Date().toISOString().slice(0,10));
   const [vehicleQuery, setVehicleQuery] = useState("");
-  const [selectedVehicleKey, setSelectedVehicleKey] = useState("");
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [vehicleMatchNote, setVehicleMatchNote] = useState<string | null>(null);
   const [mode, setMode] = useState<"automatic" | "manual">("automatic");
   const [target, setTarget] = useState<"0.0126" | "0.01">("0.0126");
   const [group, setGroup] = useState<"1" | "2">("1");
@@ -71,7 +74,39 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
   const [notes, setNotes] = useState("");
 
   useEffect(() => {
-    fetch("/api/costing/reference").then(r=>r.json()).then((d)=>{ if(d.error) setRefErr(d.error); else setRefs(d); }).catch((e)=>setRefErr(String(e)));
+    fetch("/api/costing/reference").then(r=>r.json()).then((d)=>{
+      if(d.error) { setRefErr(d.error); return; }
+      setRefs(d);
+      // auto-match default prospect after refs load
+      const lead = leads.find((l)=>l.id===leadId);
+      const preferred = (lead?.preferred_model || '').trim();
+      if (!selectedVehicleId && preferred && !refSnapshot) {
+        const vlist = ((d.vehicles ?? []) as RefVehicle[]).filter((v:any)=> ((v.metadata||{}).is_available_for_costing !== false) && v.srp != null && v.dealer_price != null);
+        const resolved = resolveVehicleSelection(preferred, vlist);
+        if (resolved.kind === 'exact' && resolved.vehicle) {
+          // apply directly
+          const v:any = resolved.vehicle;
+          setSelectedVehicleId(v.id);
+          setVehicleName(String(v.variant || v.model_name || ''));
+          setVehicleQuery(vehicleLabel(v as RefVehicle));
+          setSrp(String(v.srp ?? 0)); setDealerPrice(String(v.dealer_price ?? 0)); setLto(String(v.lto ?? 0)); setTint(String(v.tint ?? 0)); setFws(String((v.metadata?.fws_lumina ?? 0) || 0)); setSeatCover(String(v.seat_cover ?? 0)); setEw(String(v.extended_warranty ?? 0)); setPdi(String(v.pdi_gas_pms ?? 0)); setCommission(String(v.commission ?? 1000)); setDoaf(String((v.metadata?.doaf ?? 0) || 0));
+          if (v.model_group === 1 || v.model_group === 2) setGroup(String(v.model_group) as any);
+          const insMatch = (d.insurance||[]).find((r:any)=> (String(r.lot_code||'').toLowerCase()===String(v.lot_code||'').toLowerCase() && String(r.lot_code||'')) && String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+          const ins = insMatch || (d.insurance||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+          const reb = (d.rebates||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+          const cf = (d.cifs||[]).find((r:any)=> String(r.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===String(v.variant||v.model_name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+          setDealerInsExpense(String(ins?.insurance_cost ?? 0)); setToyotaInsureSubsidy(ins?.isNoSubsidy ? "0" : String(ins?.subsidy ?? 0));
+          setTmpRebate(String(reb?.metadata?.tmp_rebate ?? reb?.rebate_amount ?? 0)); setCif(cf ? (cf.is_no_incentive ? "0" : String(cf.amount ?? 0)) : "0");
+          setRefSnapshot({ vehicleName: v.variant||v.model_name, srp:v.srp??null, dealerPrice:v.dealer_price??null, lto:v.lto??null, tint:v.tint??null, fws:(v.metadata?.fws_lumina??0)||0, seatCover:v.seat_cover??null, doaf:(v.metadata?.doaf??0)||0, extendedWarranty:v.extended_warranty??null, pdiGasPms:v.pdi_gas_pms??null, commission:v.commission??1000, modelGroup:v.model_group??null, dealerInsuranceExpense:ins?.insurance_cost??null, toyotaInsureSubsidy:ins?.isNoSubsidy?0:(ins?.subsidy??null), tmpRebate:reb?(reb.metadata?.tmp_rebate??reb.rebate_amount??null):null, cmyCashPromo:cf?(cf.is_no_incentive?0:(cf.amount??null)):null });
+          setVehicleMatchNote(`Auto-matched prospect vehicle to published reference: ${vehicleLabel(v as RefVehicle)}.`);
+        } else if (resolved.kind === 'ambiguous') {
+          setVehicleQuery(preferred); setVehicleName(preferred); setVehicleMatchNote(`Found ${resolved.matches.length} matching published vehicles for "${preferred}". Select the correct variant.`);
+        } else {
+          setVehicleQuery(preferred); setVehicleName(preferred); setVehicleMatchNote(`No published reference matched "${preferred}". Search and select the correct vehicle variant.`);
+        }
+      }
+    }).catch((e)=>setRefErr(String(e)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (defaultCostingId) { void loadCosting(defaultCostingId); } 
   }, [defaultCostingId]);
@@ -80,86 +115,142 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     fetch(url).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setHistory(d.rows); }).catch(()=>{});
   }, [leadId, savedId]);
 
-  const vehicles = useMemo(() => (refs?.vehicles ?? []).filter((v:any) => {
+  const vehicles = useMemo(() => ((refs?.vehicles ?? []) as RefVehicle[]).filter((v:any) => {
     const meta = (v.metadata || {}) as any;
     if (meta.is_available_for_costing === false) return false;
     return v.srp != null && v.dealer_price != null;
   }), [refs]);
-  const filteredVehicles = useMemo(() => {
-    const q = vehicleQuery.trim().toLowerCase();
-    const list = vehicles;
-    if (!q) return list.slice(0, 200);
-    return list.filter((v:any) => `${v.model_name} ${v.variant||""} ${v.lot_code||""}`.toLowerCase().includes(q)).slice(0, 200);
-  }, [vehicles, vehicleQuery]);
 
-  function normKey(v: unknown) { return String(v ?? '').replace(/\s+/g,' ').trim().toLowerCase(); }
-  function normVariant(v: unknown) { return normKey(v).replace(/[^a-z0-9]+/g,' ').trim(); }
+
+  function normKeyLocal(v: unknown) { return String(v ?? '').replace(/\s+/g,' ').trim().toLowerCase(); }
+  function normVariantLocal(v: unknown) { return normKeyLocal(v).replace(/[^a-z0-9]+/g,' ').trim(); }
   function findRefRow(rows: any[], lot: string, variant: string) {
-    const nLot = normKey(lot);
-    const nVar = normVariant(variant);
-    // 1) exact lot+variant
-    const hit = rows.find((r:any)=> nLot && normKey(r.lot_code)===nLot && normVariant(r.model_name||r.variant)===nVar);
+    const nLot = normKeyLocal(lot);
+    const nVar = normVariantLocal(variant);
+    const hit = rows.find((r:any)=> nLot && normKeyLocal(r.lot_code)===nLot && normVariantLocal(r.model_name||r.variant)===nVar);
     if (hit) return { row: hit, ambiguous: false };
-    // 2) unique variant match
-    const byVar = rows.filter((r:any)=> nVar && normVariant(r.model_name||r.variant)===nVar);
+    const byVar = rows.filter((r:any)=> nVar && normVariantLocal(r.model_name||r.variant)===nVar);
     if (byVar.length === 1) return { row: byVar[0], ambiguous: false };
     if (byVar.length > 1) {
-      // if lot narrows uniquely
-      const byVarLot = byVar.filter((r:any)=> nLot && normKey(r.lot_code)===nLot);
+      const byVarLot = byVar.filter((r:any)=> nLot && normKeyLocal(r.lot_code)===nLot);
       if (byVarLot.length === 1) return { row: byVarLot[0], ambiguous: false };
       return { row: null, ambiguous: true };
     }
-    // 3) unique lot match only when no variant match exists
-    const byLot = rows.filter((r:any)=> nLot && normKey(r.lot_code)===nLot);
+    const byLot = rows.filter((r:any)=> nLot && normKeyLocal(r.lot_code)===nLot);
     if (byLot.length === 1) return { row: byLot[0], ambiguous: false };
     if (byLot.length > 1) return { row: null, ambiguous: true };
     return { row: null, ambiguous: false };
   }
 
+  function clearVehicleReferenceFields() {
+    setSelectedVehicleId("");
+    setRefSnapshot(null);
+    setOverrideConfirmed(false);
+    setOverrideAckKey("");
+    setSrp("0");
+    setDealerPrice("0");
+    setLto("0");
+    setTint("0");
+    setFws("0");
+    setSeatCover("0");
+    setEw("0");
+    setPdi("0");
+    setCommission("1000");
+    setDoaf("0");
+    setDealerInsExpense("0");
+    setToyotaInsureSubsidy("0");
+    setTmpRebate("0");
+    setCif("0");
+    setGroup("1");
+  }
+
+  function autoMatchPreferred(preferred: string) {
+    const q = preferred.trim();
+    if (!q) {
+      setVehicleName("");
+      setVehicleQuery("");
+      setVehicleMatchNote(null);
+      return;
+    }
+    if (!refs || vehicles.length === 0) {
+      setVehicleName(q);
+      setVehicleQuery(q);
+      setVehicleMatchNote("Reference data is loading. Vehicle will auto-match when available.");
+      return;
+    }
+    const resolved = resolveVehicleSelection(q, vehicles);
+    if (resolved.kind === "exact" && resolved.vehicle) {
+      applyVehicle(resolved.vehicle);
+      setVehicleMatchNote(`Auto-matched prospect vehicle to published reference: ${vehicleLabel(resolved.vehicle)}.`);
+    } else if (resolved.kind === "ambiguous") {
+      setVehicleName(q);
+      setVehicleQuery(q);
+      setVehicleMatchNote(`Found ${resolved.matches.length} matching published vehicles for "${q}". Select the correct variant.`);
+    } else {
+      setVehicleName(q);
+      setVehicleQuery(q);
+      setVehicleMatchNote(`No published reference matched "${q}". Search and select the correct vehicle variant.`);
+    }
+  }
+
   function applyVehicle(v: any) {
-    setSelectedVehicleKey(v.id);
-    const name = v.variant || v.model_name;
+    const name = String(v.variant || v.model_name || "");
     const lot = String(v.lot_code || "");
-    const vname = String(v.variant || v.model_name || "");
+    const vname = name;
     const insMatch = findRefRow(refs?.insurance||[], lot, vname);
     const rebMatch = findRefRow(refs?.rebates||[], lot, vname);
     const cfMatch = findRefRow(refs?.cifs||[], lot, vname);
     const ins = insMatch.row;
     const reb = rebMatch.row;
     const cf = cfMatch.row;
+    const ambiguous: string[] = [];
+    if (insMatch.ambiguous) ambiguous.push('insurance');
+    if (rebMatch.ambiguous) ambiguous.push('rebate');
+    if (cfMatch.ambiguous) ambiguous.push('CIF');
+    if (ambiguous.length) setSaveMsg(`Warning: ambiguous ${ambiguous.join(', ')} reference match for selected vehicle. Review values before saving.`);
+    else setSaveMsg(null);
+
+    setSelectedVehicleId(v.id);
+    setVehicleName(name);
+    setVehicleQuery(vehicleLabel(v as RefVehicle));
+    setSrp(String(v.srp ?? 0));
+    setDealerPrice(String(v.dealer_price ?? 0));
+    setLto(String(v.lto ?? 0));
+    setTint(String(v.tint ?? 0));
+    setFws(String((v.metadata?.fws_lumina ?? 0) || 0));
+    setSeatCover(String(v.seat_cover ?? 0));
+    setEw(String(v.extended_warranty ?? 0));
+    setPdi(String(v.pdi_gas_pms ?? 0));
+    setCommission(String(v.commission ?? 1000));
+    setDoaf(String((v.metadata?.doaf ?? 0) || 0));
+    if (v.model_group === 1 || v.model_group === 2) setGroup(String(v.model_group) as "1"|"2");
+    setDealerInsExpense(String(ins?.insurance_cost ?? 0));
+    setToyotaInsureSubsidy(ins?.isNoSubsidy ? "0" : String(ins?.subsidy ?? 0));
+    setTmpRebate(String(reb?.metadata?.tmp_rebate ?? reb?.rebate_amount ?? 0));
+    setCif(cf ? (cf.is_no_incentive ? "0" : String(cf.amount ?? 0)) : "0");
+
     const snap: Record<string, unknown> = {
       vehicleName: name,
       srp: v.srp ?? null,
       dealerPrice: v.dealer_price ?? null,
       lto: v.lto ?? null,
       tint: v.tint ?? null,
+      fws: (v.metadata?.fws_lumina ?? 0) || 0,
       seatCover: v.seat_cover ?? null,
+      doaf: (v.metadata?.doaf ?? 0) || 0,
       extendedWarranty: v.extended_warranty ?? null,
+      pdiGasPms: v.pdi_gas_pms ?? null,
+      commission: v.commission ?? 1000,
       modelGroup: v.model_group ?? null,
       dealerInsuranceExpense: ins?.insurance_cost ?? null,
-      toyotaInsureSubsidy: ins?.subsidy ?? null,
+      toyotaInsureSubsidy: ins?.isNoSubsidy ? 0 : (ins?.subsidy ?? null),
       tmpRebate: reb ? (reb.metadata?.tmp_rebate ?? reb.rebate_amount ?? null) : null,
       cmyCashPromo: cf ? (cf.is_no_incentive ? 0 : (cf.amount ?? null)) : null,
     };
-    const ambiguous: string[] = [];
-    if (insMatch.ambiguous) ambiguous.push('insurance');
-    if (rebMatch.ambiguous) ambiguous.push('rebate');
-    if (cfMatch.ambiguous) ambiguous.push('CIF');
-    if (ambiguous.length) setSaveMsg(`Warning: ambiguous ${ambiguous.join(', ')} reference match for selected vehicle. Review values before saving.`);
     setRefSnapshot(snap);
     setOverrideConfirmed(false);
     setOverrideAckKey("");
-    setVehicleName(name);
-    setSrp(String(v.srp ?? 0));
-    setDealerPrice(String(v.dealer_price ?? 0));
-    setLto(String(v.lto ?? 0));
-    setTint(String(v.tint ?? 0));
-    setSeatCover(String(v.seat_cover ?? 0));
-    setEw(String(v.extended_warranty ?? 0));
-    if (v.model_group === 1 || v.model_group === 2) setGroup(String(v.model_group) as "1"|"2");
-    if (ins) { setDealerInsExpense(String(ins.insurance_cost ?? 0)); setToyotaInsureSubsidy(String(ins.subsidy ?? 0)); }
-    if (reb) { const meta = reb.metadata || {}; setTmpRebate(String(meta.tmp_rebate ?? reb.rebate_amount ?? 0)); }
-    if (cf) { setCif(cf.is_no_incentive ? "0" : String(cf.amount ?? 0)); }
+    setVehicleMatchNote(null);
   }
 
   const bankNames = useMemo(() => Array.from(new Set((refs?.bankRates||[]).map((r:any)=>String(r.bank_name)))).sort(), [refs]);
@@ -214,16 +305,17 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     bankName,
   }), [vehicleName,group,srp,dealerPrice,dp,term,aor,diSi,aorMissing,diSiMissing,si,commission,dealerDiscount,additionalRebate,additionalDiscount,cif,tmpRebate,toyotaInsureSubsidy,lto,insurance,tint,fws,seatCover,ewd,doaf,ew,pdi,cmf,dealerInsExpense,paidAccessories,mode,target,customerName,bankName]);
 
-  const result = useMemo(() => computeCosting(input), [input]);
-  const baseline = getDynamicIncomeBaseline(input.modelGroup, input.siPercent);
   const selectedBankRate = (refs?.bankRates||[]).find((r:any)=>r.bank_name===bankName && Number(r.term_months)===Number(term));
   const srpNum = n(srp); const dealerPriceNum = n(dealerPrice);
-  const missingRequiredReference = srpNum <= 0 || dealerPriceNum <= 0 || !group || !term || aor.trim()==='' || diSi.trim()==='' || (selectedBankRate ? (!selectedBankRate.is_available) : false);
+  const hasSelectedVehicle = !!selectedVehicleId || (!!vehicleName.trim() && srpNum > 0 && dealerPriceNum > 0);
+  const missingRequiredReference = !hasSelectedVehicle || srpNum <= 0 || dealerPriceNum <= 0 || !group || !term || aor.trim()==='' || diSi.trim()==='' || (selectedBankRate ? (!selectedBankRate.is_available) : false);
+  const result = useMemo(() => computeCosting(input), [input]);
+  const baseline = getDynamicIncomeBaseline(input.modelGroup, input.siPercent);
   const ambiguousReferenceWarnings = [
-    ...(srpNum <= 0 ? ['SRP is missing.'] : []),
-    ...(dealerPriceNum <= 0 ? ['Dealer price is missing.'] : []),
-    ...(!selectedVehicleKey && !vehicleName ? ['No vehicle reference selected.'] : []),
-    ...(selectedVehicleKey && (group !== '1' && group !== '2') ? ['Model group is ambiguous.'] : []),
+    ...(!hasSelectedVehicle ? ['No vehicle selected. Select a published vehicle reference.'] : []),
+    ...(hasSelectedVehicle && srpNum <= 0 ? ['SRP is missing.'] : []),
+    ...(hasSelectedVehicle && dealerPriceNum <= 0 ? ['Dealer price is missing.'] : []),
+    ...(selectedVehicleId && (group !== '1' && group !== '2') ? ['Model group is ambiguous.'] : []),
     ...(selectedBankRate && !selectedBankRate.is_available ? [`Selected bank term is unavailable (missing: ${(selectedBankRate.missing_fields||[]).join(', ') || 'required rate'}).`] : []),
     ...((aor.trim()==='' || diSi.trim()==='') ? ['AOR/DI+SI rate missing for selected term.'] : []),
   ];
@@ -276,7 +368,9 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     if (!row) return;
     const inp = row.inputs || {};
     setSavedId(row.id); setSavedCode(row.costing_code || ''); setLeadId(row.lead_id || ''); setCustomerName(row.customer_name || ''); setGroupName(row.group_name || ''); setCostingDate((prev)=> row.costing_date || prev);
-    setVehicleName(inp.vehicleName || row.vehicle_name || ''); setGroup(String(inp.modelGroup || '1') === '2' ? '2' : '1'); setSrp(String(inp.srp ?? 0)); setDealerPrice(String(inp.dealerPrice ?? 0));
+    const vName = inp.vehicleName || row.vehicle_name || '';
+    setVehicleName(vName); setVehicleQuery(vName); setSelectedVehicleId("");
+    setGroup(String(inp.modelGroup || '1') === '2' ? '2' : '1'); setSrp(String(inp.srp ?? 0)); setDealerPrice(String(inp.dealerPrice ?? 0));
     setDp(String(((inp.downPaymentPercent ?? 0) * 100) || 0)); setTerm(String(inp.termMonths ?? 0)); setAor(String(((inp.aorPercent ?? 0)*100)||0)); setDiSi(String(((inp.totalDiSiPercent ?? 0)*100)||0)); setSi(String(((inp.siPercent ?? 0)*100)||0));
     setCommission(String(inp.commission ?? 0)); setDealerDiscount(String(inp.dealerObligatedDiscount ?? 0)); setAdditionalRebate(String(inp.additionalRebate ?? 0)); setAdditionalDiscount(String(inp.additionalDiscount ?? 0)); setCif(String(inp.cmyCashPromo ?? 0)); setTmpRebate(String(inp.tmpRebate ?? 0)); setToyotaInsureSubsidy(String(inp.toyotaInsureSubsidy ?? 0));
     setLto(String(inp.lto ?? 0)); setInsurance(String(inp.insurance ?? 0)); setTint(String(inp.tint ?? 0)); setFws(String(inp.fullWindshield ?? 0)); setSeatCover(String(inp.seatCover ?? 0)); setEwd(String(inp.ewd ?? 0)); setDoaf(String(inp.doaFee ?? 0)); setEw(String(inp.extendedWarranty ?? 0)); setPdi(String(inp.pdiGasPms ?? 0)); setCmf(String(inp.netCmf ?? 0)); setDealerInsExpense(String(inp.dealerInsuranceExpense ?? 0)); setPaidAccessories(String(inp.paidAccessories ?? 0));
@@ -287,6 +381,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     setRefSnapshot(loadedSnapshot);
     setOverrideConfirmed(!!inp.manualOverrideConfirmed);
     setOverrideAckKey(inp.manualOverrideConfirmed ? JSON.stringify(loadedOverrides) : "");
+    setVehicleMatchNote('Loaded saved costing snapshot. Vehicle values come from the saved record; re-select a published vehicle to refresh from reference data.');
     setSaveMsg(`Loaded ${row.costing_code || row.id}`);
   }
 
@@ -305,7 +400,22 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
           <CardHeader><CardTitle>Inputs</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1 sm:col-span-2"><Label>Existing prospect (C-number)</Label>
-              <Select value={leadId} onChange={(e) => { setLeadId(e.target.value); const l = leads.find(x=>x.id===e.target.value); if (l){ setCustomerName(l.prospect_name); if(l.preferred_model) { setVehicleName(l.preferred_model); setVehicleQuery(l.preferred_model);} } }}>
+              <Select value={leadId} onChange={(e) => {
+                const nextId = e.target.value;
+                setLeadId(nextId);
+                const l = leads.find(x=>x.id===nextId);
+                if (l){ setCustomerName(l.prospect_name); }
+                setSelectedVehicleId("");
+                setRefSnapshot(null);
+                setVehicleMatchNote(null);
+                clearVehicleReferenceFields();
+                if (l?.preferred_model) {
+                  autoMatchPreferred(l.preferred_model);
+                } else {
+                  setVehicleName("");
+                  setVehicleQuery("");
+                }
+              }}>
                 <option value="">Standalone / select prospect</option>
                 {leads.map((l) => <option key={l.id} value={l.id}>{l.lead_code} — {l.prospect_name}</option>)}
               </Select>
@@ -316,16 +426,15 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
             <div className="space-y-1"><Label>Costing date</Label><Input type="date" value={costingDate} onChange={e=>setCostingDate(e.target.value)} /></div>
             <div className="space-y-1"><Label>Marketing Professional</Label><Input value={mpName} readOnly /></div>
 
-            <div className="space-y-1 sm:col-span-2"><Label>Vehicle lookup (published reference data)</Label>
-              <Input value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)} placeholder="Search variant / lot code" />
-              <Select value={selectedVehicleKey} onChange={e=>{ const v=vehicles.find((x:any)=>x.id===e.target.value); if(v) applyVehicle(v); }}>
-                <option value="">Select vehicle…</option>
-                {filteredVehicles.map((v:any)=>(<option key={v.id} value={v.id}>{v.variant || v.model_name} {v.lot_code ? `(${v.lot_code})` : ''} — SRP {Number(v.srp||0).toLocaleString()}</option>))}
-              </Select>
-              {!refs?.version ? <p className="text-[11px] text-amber-700">No published workbook reference loaded. You can still enter values manually.</p> : null}
-            </div>
-
-            <div className="space-y-1"><Label>Vehicle</Label><Input value={vehicleName} onChange={e=>setVehicleName(e.target.value)} /></div>
+            <VehicleCombobox
+              vehicles={vehicles}
+              valueId={selectedVehicleId}
+              query={vehicleQuery}
+              onQueryChange={(v)=>{ setVehicleQuery(v); if (!v.trim()) { clearVehicleReferenceFields(); setVehicleName(""); setVehicleMatchNote(null); } }}
+              onSelect={(v)=>{ if (v) applyVehicle(v); else { clearVehicleReferenceFields(); setVehicleName(vehicleQuery); } }}
+              disabled={!refs?.version}
+              helperText={vehicleMatchNote || (!refs?.version ? "No published workbook reference loaded. Admin must publish costing reference data first." : "Selecting a vehicle auto-populates SRP, dealer price, and reference-backed costs.")}
+            />
             <div className="space-y-1"><Label>Model group</Label><Select value={group} onChange={e=>setGroup(e.target.value as "1"|"2")}><option value="1">Group 1</option><option value="2">Group 2</option></Select></div>
             <div className="space-y-1"><Label>SRP</Label><Input type="number" value={srp} onChange={e=>setSrp(e.target.value)} /></div>
             <div className="space-y-1"><Label>Dealer price</Label><Input type="number" value={dealerPrice} onChange={e=>setDealerPrice(e.target.value)} /></div>
@@ -393,26 +502,40 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
         <div className="space-y-4">
           <Card>
             <CardHeader><CardTitle>Key results</CardTitle></CardHeader>
-            <CardContent className="grid grid-cols-2 gap-3 text-[13px]">
-              <div><div className="text-muted-foreground">Total customer cash-out</div><div className="text-lg font-semibold">₱ {peso(result.totalCashOut)}</div></div>
-              <div><div className="text-muted-foreground">Monthly amortization</div><div className="text-lg font-semibold">₱ {peso(result.monthlyAmortization)}</div></div>
-              <div><div className="text-muted-foreground">Gross SI</div><div className="font-medium">₱ {peso(result.grossSi)}</div></div>
-              <div><div className="text-muted-foreground">Estimated MP incentive</div><div className="font-medium">₱ {peso(result.estimatedMpSalesIncentive)}</div></div>
-              <div><div className="text-muted-foreground">Amount financed</div><div className="font-medium">₱ {peso(result.amountFinanced)}</div></div>
-              <div><div className="text-muted-foreground">Gross down payment</div><div className="font-medium">₱ {peso(result.grossDownPayment)}</div></div>
+            <CardContent className="text-[13px]">
+              {!hasSelectedVehicle ? (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                  Select a vehicle reference to calculate costing. SRP, dealer price, and reference-backed costs will auto-populate from published costing data.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div><div className="text-muted-foreground">Total customer cash-out</div><div className="text-lg font-semibold">₱ {peso(result.totalCashOut)}</div></div>
+                  <div><div className="text-muted-foreground">Monthly amortization</div><div className="text-lg font-semibold">₱ {peso(result.monthlyAmortization)}</div></div>
+                  <div><div className="text-muted-foreground">Gross SI</div><div className="font-medium">₱ {peso(result.grossSi)}</div></div>
+                  <div><div className="text-muted-foreground">Estimated MP incentive</div><div className="font-medium">₱ {peso(result.estimatedMpSalesIncentive)}</div></div>
+                  <div><div className="text-muted-foreground">Amount financed</div><div className="font-medium">₱ {peso(result.amountFinanced)}</div></div>
+                  <div><div className="text-muted-foreground">Gross down payment</div><div className="font-medium">₱ {peso(result.grossDownPayment)}</div></div>
+                </div>
+              )}
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>Validation</CardTitle></CardHeader>
             <CardContent className="space-y-2 text-[13px]">
-              <div>Suggested dealer obligated discount: <strong>₱ {peso(result.suggestedDealerObligatedDiscount)}</strong> ({mode} mode)</div>
-              <div>Actual unit income: <strong>₱ {peso(result.unitIncome)}</strong> ({pct(result.unitIncomePercent)} of SRP)</div>
-              <div>Required income ({pct(input.targetUnitIncomePercent)} SRP): ₱ {peso(result.requiredIncomeAmount)}</div>
-              <div>Dynamic income baseline: {baseline ? `₱ ${peso(baseline)}` : "N/A (SI below 1%)"}</div>
-              <div>Max additional discount: {result.maxAdditionalDiscount == null ? "N/A" : `₱ ${peso(result.maxAdditionalDiscount)}`}</div>
-              <div>Net DI: ₱ {peso(result.netDi)} {result.passesNetDiVsGrossSi ? "✓ >= 2x gross SI" : "⚠ below 2x gross SI"}</div>
-              <div>Manager approval (1% net-of-VAT sales note): {result.needsManagerApproval ? "Required / review" : "Not triggered by 1% net-of-VAT threshold"}</div>
-              {result.warnings.length ? <ul className="list-disc pl-5 text-amber-700 dark:text-amber-300">{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul> : <div className="text-emerald-700 dark:text-emerald-300">No validation warnings.</div>}
+              {!hasSelectedVehicle ? (
+                <div className="text-muted-foreground">Validation will appear after a valid vehicle reference is selected.</div>
+              ) : (
+                <>
+                  <div>Suggested dealer obligated discount: <strong>₱ {peso(result.suggestedDealerObligatedDiscount)}</strong> ({mode} mode)</div>
+                  <div>Actual unit income: <strong>₱ {peso(result.unitIncome)}</strong> ({pct(result.unitIncomePercent)} of SRP)</div>
+                  <div>Required income ({pct(input.targetUnitIncomePercent)} SRP): ₱ {peso(result.requiredIncomeAmount)}</div>
+                  <div>Dynamic income baseline: {baseline ? `₱ ${peso(baseline)}` : "N/A (SI below 1%)"}</div>
+                  <div>Max additional discount: {result.maxAdditionalDiscount == null ? "N/A" : `₱ ${peso(result.maxAdditionalDiscount)}`}</div>
+                  <div>Net DI: ₱ {peso(result.netDi)} {result.passesNetDiVsGrossSi ? "✓ >= 2x gross SI" : "⚠ below 2x gross SI"}</div>
+                  <div>Manager approval (1% net-of-VAT sales note): {result.needsManagerApproval ? "Required / review" : "Not triggered by 1% net-of-VAT threshold"}</div>
+                  {result.warnings.length ? <ul className="list-disc pl-5 text-amber-700 dark:text-amber-300">{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul> : <div className="text-emerald-700 dark:text-emerald-300">No validation warnings.</div>}
+                </>
+              )}
             </CardContent>
           </Card>
           <Card className="print:block">

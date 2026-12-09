@@ -8,6 +8,9 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 
+import { VehicleCombobox } from "@/components/costing/vehicle-combobox";
+import { resolveVehicleSelection, vehicleLabel, type RefVehicle } from "@/lib/costing/vehicle-match";
+
 
 type LeadPick = { id: string; lead_code: string; prospect_name: string; preferred_model: string | null };
 
@@ -22,6 +25,10 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
   const [msg, setMsg] = useState<string | null>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [costings, setCostings] = useState<any[]>([]);
+  const [refs, setRefs] = useState<{vehicles: RefVehicle[]} | null>(null);
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [vehicleQuery, setVehicleQuery] = useState("");
+  const [vehicleMatchNote, setVehicleMatchNote] = useState<string | null>(null);
 
   const [quotationDate, setQuotationDate] = useState(new Date().toISOString().slice(0,10));
   const [customerName, setCustomerName] = useState("");
@@ -46,21 +53,73 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
 
   const selectedLead = leads.find(l=>l.id===leadId);
   const totalPrice = useMemo(() => Math.max(0, Number(unitPrice||0) - Number(discountAmount||0) + (type==="cash" ? Number(ltoAmount||0) : 0)), [unitPrice, discountAmount, ltoAmount, type]);
+  const vehicles = useMemo(() => ((refs?.vehicles ?? []) as RefVehicle[]).filter((v:any)=> (v.metadata?.is_available_for_costing !== false) && v.srp != null && v.dealer_price != null), [refs]);
 
+  useEffect(()=>{ fetch('/api/costing/reference').then(r=>r.json()).then(d=>{ if(!d.error) setRefs({vehicles: d.vehicles || []}); }).catch(()=>{}); }, []);
+
+
+
+  function autoMatchPreferred(preferred: string) {
+    const q = preferred.trim();
+    if (!q) { setVehicleQuery(''); setVariant(''); setVehicleMatchNote(null); return; }
+    if (vehicles.length === 0) { setVehicleQuery(q); setVariant(q); setVehicleMatchNote('Reference data is loading. Vehicle will auto-match when available.'); return; }
+    const resolved = resolveVehicleSelection(q, vehicles);
+    if (resolved.kind === 'exact' && resolved.vehicle) {
+      applyVehicle(resolved.vehicle);
+      setVehicleMatchNote(`Auto-matched prospect vehicle to published reference: ${vehicleLabel(resolved.vehicle)}.`);
+    } else if (resolved.kind === 'ambiguous') {
+      setVehicleQuery(q); setVariant(q); setVehicleMatchNote(`Found ${resolved.matches.length} matching published vehicles for "${q}". Select the correct variant.`);
+    } else {
+      setVehicleQuery(q); setVariant(q); setVehicleMatchNote(`No published reference matched "${q}". Search and select the correct vehicle variant.`);
+    }
+  }
   useEffect(()=>{ fetch(`/api/quotations/save${leadId?`?leadId=${encodeURIComponent(leadId)}`:''}`).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setHistory(d.rows); }).catch(()=>{}); }, [leadId, savedId]);
   useEffect(()=>{ if (defaultQuotationId) { fetch(`/api/quotations/save?id=${encodeURIComponent(defaultQuotationId)}`).then(r=>r.json()).then(d=>{ const row=d.rows?.[0]; if(row) loadQuotation(row); }).catch(()=>{}); } // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultQuotationId]);
   useEffect(()=>{ const url = leadId ? `/api/costing/save?leadId=${encodeURIComponent(leadId)}` : '/api/costing/save'; fetch(url).then(r=>r.json()).then(d=>{ if(Array.isArray(d.rows)) setCostings(d.rows); }).catch(()=>{}); }, [leadId]);
 
+  function applyVehicle(v: RefVehicle) {
+    const name = String(v.variant || v.model_name || '').trim();
+    setSelectedVehicleId(v.id);
+    setVehicleQuery(vehicleLabel(v));
+    setVariant(name);
+    setMake('TOYOTA');
+    setUnitPrice(String(v.srp ?? 0));
+    setLtoAmount(String(v.lto ?? 0));
+    setVehicleMatchNote(null);
+  }
+
+
+
+  function cleanVehicleName(name: string) {
+    return name.replace(/\bTOYOTA\b/ig, ' ').replace(/\s+/g,' ').trim();
+  }
+
   function loadFromLead(id: string) {
-    setLeadId(id); const l = leads.find(x=>x.id===id); if (l) { setCustomerName(l.prospect_name); if (l.preferred_model) setVariant(l.preferred_model); }
+    setLeadId(id);
+    const l = leads.find(x=>x.id===id);
+    if (l) {
+      setCustomerName(l.prospect_name);
+      setSelectedVehicleId('');
+      setUnitPrice('0');
+      setLtoAmount('0');
+      autoMatchPreferred(l.preferred_model || '');
+    } else {
+      setVehicleQuery('');
+      setVariant('');
+      setSelectedVehicleId('');
+      setVehicleMatchNote(null);
+    }
   }
   function loadCosting(id: string) {
     const row = costings.find((c:any)=>c.id===id); if (!row) return;
     setCostingId(id);
     const inp = row.inputs || {}; const res = row.result || {};
     setCustomerName(row.customer_name || inp.customerName || customerName);
-    setVariant(inp.vehicleName || row.vehicle_name || variant);
+    const vName = String(inp.vehicleName || row.vehicle_name || variant || '');
+    setVariant(vName);
+    setVehicleQuery(vName);
+    setSelectedVehicleId('');
     setUnitPrice(String(inp.srp ?? 0));
     setDiscountAmount(String((Number(inp.dealerObligatedDiscount||0) + Number(inp.additionalDiscount||0)) || 0));
     setDpPercent(String((Number(inp.downPaymentPercent||0)*100) || 20));
@@ -68,19 +127,21 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
     setTermMonths(String(inp.termMonths || 60));
     setMonthlyAmort(String(res.monthlyAmortization ?? 0));
     setTotalDp(String(res.totalCashOut ?? 0));
-    if (inp.bankName) setMsg(`Loaded costing ${row.costing_code || ''}. Review quotation fields before sending.`); else setMsg(`Loaded costing ${row.costing_code || ''}.`);
+    setVehicleMatchNote(`Loaded costing ${row.costing_code || ''}. Vehicle/SRP values came from the saved costing snapshot.`);
+    setMsg(`Loaded costing ${row.costing_code || ''}. Review quotation fields before sending.`);
   }
   function loadQuotation(row: any) {
     const p = row.payload || {};
     setSavedId(row.id); setType(row.type || 'cash'); setLeadId(row.lead_id || ''); setCostingId(row.costing_id || '');
-    setQuotationDate(row.quotation_date || quotationDate); setCustomerName(row.customer_name || p.customer_name || ''); setModelYear(String(p.model_year || modelYear)); setMake(p.make || 'TOYOTA'); setVariant(p.variant || ''); setColorOptions(p.color_options || '');
+    setQuotationDate(row.quotation_date || quotationDate); setCustomerName(row.customer_name || p.customer_name || ''); setModelYear(String(p.model_year || modelYear)); setMake(p.make || 'TOYOTA'); setVariant(p.variant || ''); setVehicleQuery(p.variant || ''); setSelectedVehicleId(''); setColorOptions(p.color_options || '');
     setUnitPrice(String(p.unit_price ?? 0)); setDiscountAmount(String(p.discount_amount ?? 0)); setLtoYears(String(p.lto_years || 3)); setLtoAmount(String(p.lto_amount ?? 0)); setInsuranceText(p.insurance_text || 'c/o MAA');
     setDpPercent(String(p.dp_percent ?? 20)); setDpAmount(String(p.dp_amount ?? 0)); setTermMonths(String(p.term_months ?? 60)); setMonthlyAmort(String(p.monthly_amortization ?? 0)); setTotalDp(String(p.total_dp ?? 0)); setLtoText(p.lto_text || 'F R E E'); setFreebie1(p.freebie_1 || freebie1); setWarrantyYears(String(p.warranty_years || 5));
     setMsg(`Loaded quotation ${row.quotation_code || row.id}`);
   }
 
   function payload() {
-    return { type, lead_id: leadId || null, costing_id: costingId || null, quotation_date: quotationDate, customer_name: customerName || selectedLead?.prospect_name || '', model_year: modelYear, make, variant, color_options: colorOptions, unit_price: Number(unitPrice||0), discount_amount: Number(discountAmount||0), lto_years: Number(ltoYears||3), lto_amount: Number(ltoAmount||0), insurance_text: insuranceText, total_price: totalPrice, dp_percent: Number(dpPercent||0), dp_amount: Number(dpAmount||0), term_months: Number(termMonths||0), term_years: Math.round(Number(termMonths||0)/12) || 0, monthly_amortization: Number(monthlyAmort||0), total_dp: Number(totalDp||0), lto_text: ltoText, freebie_1: freebie1, warranty_years: Number(warrantyYears||5), mp_name: mpName, mp_title: 'Marketing Professional', mp_phone: mpPhone, mp_email: mpEmail };
+    const cleanVariant = cleanVehicleName(variant);
+    return { type, lead_id: leadId || null, costing_id: costingId || null, quotation_date: quotationDate, customer_name: customerName || selectedLead?.prospect_name || '', model_year: modelYear, make, variant: cleanVariant, color_options: colorOptions, unit_price: Number(unitPrice||0), discount_amount: Number(discountAmount||0), lto_years: Number(ltoYears||3), lto_amount: Number(ltoAmount||0), insurance_text: insuranceText, total_price: totalPrice, dp_percent: Number(dpPercent||0), dp_amount: Number(dpAmount||0), term_months: Number(termMonths||0), term_years: Math.round(Number(termMonths||0)/12) || 0, monthly_amortization: Number(monthlyAmort||0), total_dp: Number(totalDp||0), lto_text: ltoText, freebie_1: freebie1, warranty_years: Number(warrantyYears||5), mp_name: mpName, mp_title: 'Marketing Professional', mp_phone: mpPhone, mp_email: mpEmail };
   }
 
   async function save(newRevision=false) {
@@ -114,7 +175,16 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
             <div className="space-y-1"><Label>Customer name</Label><Input value={customerName} onChange={e=>setCustomerName(e.target.value)} /></div>
             <div className="space-y-1"><Label>Model year</Label><Input value={modelYear} onChange={e=>setModelYear(e.target.value)} /></div>
             <div className="space-y-1"><Label>Make</Label><Input value={make} onChange={e=>setMake(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Variant</Label><Input value={variant} onChange={e=>setVariant(e.target.value)} /></div>
+            <VehicleCombobox
+              vehicles={vehicles}
+              valueId={selectedVehicleId}
+              query={vehicleQuery}
+              onQueryChange={(v)=>{ setVehicleQuery(v); setVariant(v); if (!v.trim()) { setSelectedVehicleId(''); setUnitPrice('0'); setLtoAmount('0'); setVehicleMatchNote(null); } }}
+              onSelect={(v)=>{ if (v) applyVehicle(v); else { setSelectedVehicleId(''); } }}
+              disabled={!refs}
+              label="Vehicle variant (published reference)"
+              helperText={vehicleMatchNote || "Select a prospect or search a published vehicle to auto-fill SRP. You can still use a saved costing to load its snapshot."}
+            />
             <div className="space-y-1 sm:col-span-2"><Label>Color options</Label><Input value={colorOptions} onChange={e=>setColorOptions(e.target.value)} placeholder="e.g. Platinum White Pearl Mica" /></div>
             <div className="space-y-1"><Label>Unit price (SRP)</Label><Input type="number" value={unitPrice} onChange={e=>setUnitPrice(e.target.value)} /></div>
             <div className="space-y-1"><Label>Discount</Label><Input type="number" value={discountAmount} onChange={e=>setDiscountAmount(e.target.value)} /></div>
