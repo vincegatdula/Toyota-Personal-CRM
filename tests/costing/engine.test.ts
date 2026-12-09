@@ -51,7 +51,7 @@ test("synthetic manual costing computes expected totals", () => {
   assert.equal(r.netDi, 71200);
   assert.equal(r.estimatedMpSalesIncentive, 14664);
   assert.ok(Math.abs(r.unitIncome - 33271.43) < 0.5);
-  assert.equal(r.suggestedDealerObligatedDiscount, 32600);
+  assert.equal(r.suggestedDealerObligatedDiscount, 32700);
   assert.equal(r.maxAdditionalDiscount, 43100);
   assert.equal(r.passesIncomeTarget, true);
   assert.equal(r.passesNetDiVsGrossSi, true);
@@ -59,8 +59,8 @@ test("synthetic manual costing computes expected totals", () => {
 
 test("automatic mode computes suggested dealer obligated discount from target", () => {
   const r = computeCosting({ ...fixture, mode: "automatic", dealerObligatedDiscount: 0, targetUnitIncomePercent: 0.0126 });
-  assert.equal(r.suggestedDealerObligatedDiscount, 32600);
-  assert.equal(r.usedDealerObligatedDiscount, 32600);
+  assert.equal(r.suggestedDealerObligatedDiscount, 32700);
+  assert.equal(r.usedDealerObligatedDiscount, 32700);
   assert.ok(r.passesIncomeTarget);
 });
 
@@ -83,7 +83,48 @@ test("dynamic income baselines follow worksheet groups", () => {
 test("rounding helpers match expected behavior", () => {
   assert.equal(roundUpWhole(15331.01), 15332);
   assert.equal(floorToHundred(9599), 9500);
-  assert.equal(suggestDealerObligatedDiscount({ srp: 1000000, unitIncomeAtZeroDealerDiscount: 45271.43, targetUnitIncomePercent: 0.0126 }), 32600);
+  assert.equal(suggestDealerObligatedDiscount({ srp: 1000000, unitIncomeAtZeroDealerDiscount: 45271.43, targetUnitIncomePercent: 0.0126 }), 32700);
+});
+
+test("automatic DOD picks nearest-100 candidate that lands on displayed 1.26% target (verified case)", () => {
+  // Verified case: O22(current DOD)=16600, R47(unit income)=12768.57, SRP=1016000, target=1.26%
+  // raw = 16600 + 12768.57 - (1016000*0.0126) = 16566.97 => floor gives 16500 (bad: 1.27% displayed), correct is 16600.
+  const suggested = suggestDealerObligatedDiscount({ srp: 1016000, unitIncomeAtZeroDealerDiscount: 12768.57 + 16600, targetUnitIncomePercent: 0.0126 });
+  assert.equal(suggested, 16600);
+  const projectedIncome = (12768.57 + 16600) - suggested;
+  const displayedPct = Number(((projectedIncome / 1016000) * 100).toFixed(2));
+  assert.equal(displayedPct, 1.26);
+});
+
+test("automatic DOD chooses lower 100-peso candidate when it hits 1.26%", () => {
+  // Construct case where raw rounds to upper but lower lands on 1.26%
+  const srp = 1000000;
+  const target = 0.0126;
+  // Want raw just above x00 so floor gives x00 but upper may miss; choose unitIncomeAtZero so raw=15120
+  const suggested = suggestDealerObligatedDiscount({ srp, unitIncomeAtZeroDealerDiscount: 12600 + 15120, targetUnitIncomePercent: target });
+  const unitIncome = (12600 + 15120) - suggested;
+  const displayedPct = Number(((unitIncome / srp) * 100).toFixed(2));
+  assert.equal(displayedPct, 1.26);
+});
+
+test("automatic DOD chooses upper 100-peso candidate when lower misses 1.26%", () => {
+  // verified case already covers upper-vs-floor; ensure no regression
+  const suggested = suggestDealerObligatedDiscount({ srp: 1016000, unitIncomeAtZeroDealerDiscount: 29368.57, targetUnitIncomePercent: 0.0126 });
+  assert.equal(suggested, 16600);
+});
+
+test("automatic DOD reports closest result when exact 1.26% is impossible by 100 increments", () => {
+  // Tiny SRP makes 100-peso steps too coarse to land exactly on 1.26% display.
+  const r = computeCosting({ ...fixture, srp: 10000, dealerPrice: 8000, dealerObligatedDiscount: 0, additionalDiscount: 0, tmpRebate: 0, toyotaInsureSubsidy: 0, additionalRebate: 0, cmyCashPromo: 0, lto:0, insurance:0, tint:0, fullWindshield:0, seatCover:0, ewd:0, doaFee:0, extendedWarranty:0, pdiGasPms:0, commission:0, dealerInsuranceExpense:0, netCmf:0, downPaymentPercent:0.2, termMonths:60, aorPercent:0.06, totalDiSiPercent:0.17, siPercent:0.03, mode:"automatic", targetUnitIncomePercent:0.0126 });
+  assert.equal(r.suggestedDealerObligatedDiscount % 100, 0);
+  // should still compute and expose warning when cannot land exactly
+  assert.ok(typeof r.unitIncomePercent === 'number');
+});
+
+test("manual mode remains unchanged and does not auto-replace DOD", () => {
+  const r = computeCosting({ ...fixture, mode: "manual", dealerObligatedDiscount: 12345, targetUnitIncomePercent: 0.0126 });
+  assert.equal(r.usedDealerObligatedDiscount, 12345);
+  assert.equal(r.suggestedDealerObligatedDiscount, 32700);
 });
 
 test("max additional discount helper respects baseline and net DI guard", () => {

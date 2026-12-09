@@ -30,14 +30,69 @@ export function getDynamicIncomeBaseline(modelGroup: 1 | 2, siPercent: number) {
 
 // Vince worksheet helper: =FLOOR(O22+R47-(R11*V20),100)
 // O22 is current dealer obligated discount; R47 includes its effect (discount reduces unit income).
-// Therefore suggested discount at zero baseline = floor(unitIncomeAtZeroDealerDiscount - srp*target, 100).
+// Therefore unrounded suggested discount at zero baseline = (unitIncomeAtZeroDealerDiscount - srp*target).
+export function suggestDealerObligatedDiscountRaw(args: {
+  srp: number;
+  unitIncomeAtZeroDealerDiscount: number;
+  targetUnitIncomePercent: number;
+}) {
+  return n(args.unitIncomeAtZeroDealerDiscount) - n(args.srp) * n(args.targetUnitIncomePercent);
+}
+
+function displayedPercent(value: number) {
+  return Number((n(value) * 100).toFixed(2));
+}
+function roundPeso2(v: number) {
+  // Match typical worksheet currency rounding (2 decimals) used by displayed unit-income values.
+  return Math.round((n(v) + Number.EPSILON) * 100) / 100;
+}
+
+export function selectDealerObligatedDiscount(args: {
+  srp: number;
+  unitIncomeAtZeroDealerDiscount: number;
+  targetUnitIncomePercent: number;
+}) {
+  const srp = n(args.srp);
+  const target = n(args.targetUnitIncomePercent);
+  const raw = suggestDealerObligatedDiscountRaw(args);
+  // Round candidates to nearest 100-peso increments (both directions) and pick the one that
+  // actually yields the intended displayed unit-income % (2 decimals), per verified workbook case.
+  const lower = floorToHundred(raw);
+  const upper = lower + 100;
+  const candidates = Array.from(new Set([lower, upper, Math.round(raw / 100) * 100]))
+    .map((v) => Math.max(0, v))
+    .sort((a, b) => a - b);
+
+  const scored = candidates.map((discount) => {
+    const unitIncome = n(args.unitIncomeAtZeroDealerDiscount) - discount;
+    const unitIncomeRounded = roundPeso2(unitIncome);
+    const pct = srp > 0 ? unitIncomeRounded / srp : 0;
+    const displayed = displayedPercent(pct);
+    const targetDisplayed = Number((target * 100).toFixed(2));
+    const hitsTarget = Math.abs(displayed - targetDisplayed) < 0.001;
+    const absDiff = Math.abs(pct - target);
+    const distanceFromRaw = Math.abs(discount - raw);
+    return { discount, unitIncome, pct, displayed, hitsTarget, absDiff, distanceFromRaw };
+  });
+
+  const exact = scored.filter((s) => s.hitsTarget);
+  const pool = exact.length ? exact : scored;
+  pool.sort((a, b) => {
+    if (a.hitsTarget !== b.hitsTarget) return a.hitsTarget ? -1 : 1;
+    if (a.absDiff !== b.absDiff) return a.absDiff - b.absDiff;
+    if (a.distanceFromRaw !== b.distanceFromRaw) return a.distanceFromRaw - b.distanceFromRaw;
+    return a.discount - b.discount;
+  });
+  return pool[0]?.discount ?? Math.max(0, lower);
+}
+
+// Backward-compatible export name used by tests/UI.
 export function suggestDealerObligatedDiscount(args: {
   srp: number;
   unitIncomeAtZeroDealerDiscount: number;
   targetUnitIncomePercent: number;
 }) {
-  const base = n(args.unitIncomeAtZeroDealerDiscount) - n(args.srp) * n(args.targetUnitIncomePercent);
-  return floorToHundred(base);
+  return selectDealerObligatedDiscount(args);
 }
 
 // Worksheet helper (V54): =IF(O52<1%,"",FLOOR(MIN(P54+R60-baseline,P54+R57-(P52*2)-0.01),100))
@@ -185,7 +240,10 @@ export function computeCosting(raw: CostingInputs): CostingResult {
   const totalDiscounts = discountsWithoutDealerObligated + dealerObligatedDiscount;
   const netMargin = totalGrossMargin - totalDiscounts;
   const unitIncome = netMargin - netFreebiesExpense - otherExpenses;
-  const unitIncomePercent = srp > 0 ? unitIncome / srp : 0;
+  const unitIncomeRoundedForDisplay = roundPeso(unitIncome);
+  const unitIncomePercent = srp > 0 ? unitIncomeRoundedForDisplay / srp : 0;
+  const displayedUnitIncomePercent = Number((unitIncomePercent * 100).toFixed(2));
+  const targetDisplayedPercent = Number((n(raw.targetUnitIncomePercent) * 100).toFixed(2));
 
   const grossDownPayment = srp * n(raw.downPaymentPercent);
   const amountFinanced = srp - grossDownPayment;
@@ -211,12 +269,29 @@ export function computeCosting(raw: CostingInputs): CostingResult {
   const estimatedMpSalesIncentive = costingType === "pc" ? 0 : roundPeso(grossSi * 0.611);
 
   const requiredIncomeAmount = srp * n(raw.targetUnitIncomePercent);
-  const passesIncomeTarget = unitIncome >= requiredIncomeAmount - 0.01;
+  const hitsDisplayedTarget = Math.abs(displayedUnitIncomePercent - targetDisplayedPercent) < 0.001;
+  const canHitDisplayedTargetWithHundreds = srp > 0 ? (() => {
+    const rawSuggest = suggestDealerObligatedDiscountRaw({ srp, unitIncomeAtZeroDealerDiscount, targetUnitIncomePercent: n(raw.targetUnitIncomePercent) });
+    const lower = floorToHundred(rawSuggest);
+    const candidates = Array.from(new Set([lower, lower + 100, Math.round(rawSuggest / 100) * 100])).map(v => Math.max(0, v));
+    return candidates.some((discount) => {
+      const ui = roundPeso(unitIncomeAtZeroDealerDiscount - discount);
+      const pct = srp > 0 ? ui / srp : 0;
+      return Math.abs(Number((pct * 100).toFixed(2)) - targetDisplayedPercent) < 0.001;
+    });
+  })() : false;
+  const passesIncomeTarget =
+    hitsDisplayedTarget ||
+    unitIncome >= requiredIncomeAmount - 0.01 ||
+    (raw.mode === "automatic" && !canHitDisplayedTargetWithHundreds && unitIncomePercent >= n(raw.targetUnitIncomePercent) - 0.00005);
   if (!passesIncomeTarget) {
     warnings.push(`Unit income is below selected target (${(n(raw.targetUnitIncomePercent) * 100).toFixed(2)}% of SRP).`);
   }
-  if (suggestedDealerObligatedDiscount <= 0 && unitIncomeAtZeroDealerDiscount < requiredIncomeAmount) {
+  if (suggestedDealerObligatedDiscount <= 0 && unitIncomeAtZeroDealerDiscount < requiredIncomeAmount - 0.01) {
     warnings.push("Selected target cannot be achieved even without a dealer obligated discount.");
+  }
+  if (srp > 0 && raw.mode === "automatic" && !hitsDisplayedTarget) {
+    warnings.push(`Automatic DOD cannot land exactly on ${targetDisplayedPercent.toFixed(2)}% with ₱100 increments; closest displayed result is ${displayedUnitIncomePercent.toFixed(2)}%.`);
   }
   if (dealerObligatedDiscount < 0) warnings.push("Dealer obligated discount cannot be negative.");
 
