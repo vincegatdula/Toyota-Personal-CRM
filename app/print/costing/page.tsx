@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PrintAuto } from "@/components/print/print-auto";
 import { CostingPrintDocument } from "@/components/print/costing-print-document";
 import { computeCosting, DEFAULT_COSTING_RULE_CONFIG } from "@/lib/costing/engine";
@@ -63,8 +63,11 @@ export default function CostingPrintPage() {
   const [state, setState] = useState<{ input: CostingInputs; result: CostingResult; meta: any } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [auto, setAuto] = useState(false);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (loadedRef.current) return;
+    loadedRef.current = true;
     const sp = new URLSearchParams(window.location.search);
     const id = sp.get("id");
     const draftKey = sp.get("draftKey");

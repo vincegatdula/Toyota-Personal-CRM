@@ -4,11 +4,30 @@ function peso(n: number | null | undefined) {
   const v = Number(n ?? 0);
   return v.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+function fmtDate(v: string | undefined) {
+  let d: Date;
+  if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    d = new Date(v + "T00:00:00");
+  } else {
+    // No stored date: use current Asia/Manila calendar date.
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const y = parts.find(p=>p.type==='year')?.value || '2026';
+    const m = parts.find(p=>p.type==='month')?.value || '01';
+    const day = parts.find(p=>p.type==='day')?.value || '01';
+    d = new Date(`${y}-${m}-${day}T00:00:00`);
+  }
+  const safe = Number.isNaN(d.getTime()) ? new Date() : d;
+  return safe.toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
+}
+function clean(v: unknown) {
+  return String(v ?? "").replace(/\s+/g, " ").trim();
+}
 
 export type QuotationPrintPayload = {
   type: "cash" | "financing";
   quotation_date?: string;
   customer_name?: string;
+  customer_title?: string;
   model_year?: string;
   make?: string;
   variant?: string;
@@ -34,125 +53,168 @@ export type QuotationPrintPayload = {
   mp_email?: string;
 };
 
-export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
-  const date = p.quotation_date
-    ? new Date(p.quotation_date + "T00:00:00").toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" })
-    : "";
-  const make = (p.make || "TOYOTA").trim();
-  const variant = String(p.variant || "").replace(/\bTOYOTA\b/ig, " ").replace(/\s+/g, " ").trim();
-  const modelLine = `${p.model_year || ""} ${make} ${variant}`.replace(/\s+/g, " ").trim();
-  const discount = Number(p.discount_amount || 0);
-  const cash = computeCashQuotationTotals({
-    unitPrice: Number(p.unit_price || 0),
-    discountAmount: discount,
-    ltoAmount: Number(p.lto_amount || 0),
-    insuranceText: p.insurance_text,
-  });
-  const cashInsuranceDisplay = cash.insurance.kind === "amount" ? `PHP ${peso(cash.insuranceAmount)}` : (p.insurance_text || "c/o MAA");
-  const cashTotal = cash.netCashOut;
-  const fin = computeFinancingQuotationTotals({ grossCashOut: Number(p.total_dp || 0), insuranceText: p.insurance_text });
-  const finInsuranceDisplay = fin.insurance.kind === "amount" ? `(PHP ${peso(fin.insuranceAmount)})` : (p.insurance_text || p.lto_text || "F R E E");
-  const finTotalDp = fin.netCashOut;
+function ToyotaEmblem() {
+  return (
+    <svg viewBox="0 0 100 70" aria-label="Toyota emblem" role="img">
+      <g fill="none" stroke="#111" strokeWidth="5.2">
+        <ellipse cx="50" cy="35" rx="43" ry="29" />
+        <ellipse cx="50" cy="31" rx="14" ry="26" />
+        <ellipse cx="50" cy="30" rx="33" ry="13" />
+      </g>
+    </svg>
+  );
+}
 
-  const freeItems = p.type === "financing"
-    ? [
-        p.freebie_1 || "Free PMS inclusive of Labor from 1,000kms up to 20,000kms",
-        "Tint",
-        "Genuine Floor Matts",
-        "Seat Cover",
-        "Factory Rustproofing",
-        "Spare tire",
-        "Set of Tools with Jack",
-        "Toyota Leather Pouch",
-        "Umbrella",
-      ]
-    : [
-        p.freebie_1 || "Free PMS inclusive of Labor from 1,000kms up to 20,000kms",
-        "Tint",
-        "Genuine Floor Matts",
-        "Factory Rustproofing",
-        "Spare tire",
-        "Set of Tools with Jack",
-        "Toyota Leather Pouch",
-        "Umbrella",
-      ];
+export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
+  const type = p.type === "cash" ? "cash" : "financing";
+  const date = fmtDate(p.quotation_date);
+  const make = clean(p.make || "TOYOTA") || "TOYOTA";
+  const variant = clean(String(p.variant || "").replace(/\bTOYOTA\b/ig, " "));
+  const modelLine = clean(`${p.model_year || ""} ${make} ${variant}`);
+  const introLine = clean(`${p.model_year ? p.model_year + " " : ""}${make} ${variant}`);
+  const discount = Number(p.discount_amount || 0);
+  const unitPrice = Number(p.unit_price || 0);
+  const dpPercent = Number(p.dp_percent ?? 0);
+  const dpAmount = Number(p.dp_amount || 0);
+  const termMonths = Number(p.term_months || 0);
+  const termYears = Number(p.term_years || (termMonths ? Math.round(termMonths / 12) : 0) || 0);
+  const monthly = Number(p.monthly_amortization || 0);
+  const ltoYears = Number(p.lto_years || 3);
+  const ltoAmount = Number(p.lto_amount || 0);
+  const ltoText = clean(p.lto_text) || "F R E E";
+
+  const cash = computeCashQuotationTotals({ unitPrice, discountAmount: discount, ltoAmount, insuranceText: p.insurance_text });
+  const cashInsuranceDisplay = cash.insurance.kind === "amount" ? `PHP ${peso(cash.insuranceAmount)}` : clean(p.insurance_text) || "c/o MAA";
+  const fin = computeFinancingQuotationTotals({ grossCashOut: Number(p.total_dp || 0), insuranceText: p.insurance_text });
+  const finInsuranceDisplay = fin.insurance.kind === "amount" ? `(PHP ${peso(fin.insuranceAmount)})` : (clean(p.insurance_text) || ltoText);
+
+  const customerName = clean(p.customer_name) || "Customer";
+  const customerTitle = clean(p.customer_title);
+  const greeting = type === "financing"
+    ? "Dear Sir / Ma’am"
+    : (customerTitle ? `Dear ${customerTitle} ${customerName}` : `Dear ${customerName}`);
+
+  const isHev = /\bHEV\b|HYBRID/i.test(modelLine);
+  const warrantyYears = Number(p.warranty_years || 5);
+  const freeItems = type === "financing"
+    ? [clean(p.freebie_1) || "Free PMS inclusive of Labor from 1,000kms up to 20,000kms", "Tint", "Genuine Floor Matts", "Seat Cover", "Factory Rustproofing", "Spare tire", "Set of Tools with Jack", "Toyota Leather Pouch", "Umbrella"]
+    : [clean(p.freebie_1) || "Free PMS inclusive of Labor from 1,000kms up to 20,000kms", "Tint", "Genuine Floor Mats", "Factory Rustproofing", "Spare tire", "Set of Tools with Jack", "Toyota Leather Pouch", "Umbrella"];
+
+  const mpName = clean(p.mp_name);
+  const mpTitle = clean(p.mp_title) || "Marketing Professional";
+  const mpPhone = clean(p.mp_phone);
+  const mpEmail = clean(p.mp_email);
 
   return (
-    <div className="q-sheet">
+    <div className={`page ${type}`}>
       <style>{`
-        @page { size: A4 portrait; margin: 18mm 18mm 16mm 18mm; }
-        html,body{background:#fff !important;color:#000 !important;margin:0;padding:0;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-        .q-sheet{width:174mm;min-height:258mm;margin:0 auto;background:#fff;color:#000;font-size:11pt;line-height:1.35;box-sizing:border-box;}
-        .date{margin:0 0 20px 0;}
-        .name{margin:0 0 16px 0;font-weight:700;}
-        .salute{margin:0 0 12px 0;}
-        .p{margin:0 0 14px 0;text-align:justify;}
-        .box{width:100%;border-collapse:collapse;margin:6px 0 12px 0;font-size:11pt;table-layout:fixed;}
-        .box td{border:1px solid #000;padding:3px 8px;vertical-align:middle;height:24px;}
-        .label{width:44%;font-weight:400;}
-        .value{width:56%;text-align:left;padding-left:18px;}
-        .total td{font-weight:400;}
-        .section{margin:10px 0 2px 0;}
-        .colorValue{margin:0 0 8px 0;}
-        .freebies{display:grid;grid-template-columns:1.15fr 0.85fr;gap:0 20px;margin:2px 0 10px 28px;padding:0;}
-        .freebies li{margin:1px 0;list-style:disc;padding-left:2px;}
-        .note{font-size:10.5pt;margin-top:8px;text-align:justify;}
-        .closing{margin-top:18px;}
-        .sig{margin-top:34px;}
-        .sig .nameLine{margin-top:0;}
-        @media screen{body{background:#e5e7eb !important;padding:12px;}.q-sheet{box-shadow:0 1px 6px rgba(0,0,0,.2);padding:10mm 12mm;}}
-        @media print{body{background:#fff !important;padding:0;}.q-sheet{box-shadow:none;padding:0;width:auto;min-height:0;}}
+        @page { size: 8.5in 11in; margin: 0; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; color: #080808; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .page { position: relative; width: 8.5in; height: 11in; margin: 0 auto; padding: 0; background: #fff; overflow: hidden; }
+        .brand { position: absolute; left: .89in; top: .29in; height: .43in; display: flex; align-items: center; gap: .10in; }
+        .brand svg { width: .57in; height: .39in; display:block; }
+        .brand-name { border-left: 2px solid #111; padding-left: .10in; font-weight: 700; font-size: 14px; line-height: 1.02; color:#111; }
+        .rule { position: absolute; left: .89in; right: .87in; top: .735in; height: 3px; background: #111; }
+        .company { position: absolute; left: .89in; top: .80in; color: #858585; font-size: 12px; line-height: 1.17; }
+        .company strong { font-size: 14px; color:#6f6f6f; }
+        .date { position: absolute; right: 1.02in; top: 1.66in; font-size: 12px; }
+        .greeting { position: absolute; left: .89in; top: 1.98in; font-size: 12px; font-weight: 700; white-space: pre-line; }
+        .intro { position: absolute; left: .89in; right: .45in; top: 2.57in; font-size: 12px; line-height: 1.18; text-indent: .28in; }
+        .quote-table { position: absolute; left: .97in; right: .45in; top: 3.12in; width: calc(100% - 1.42in); border-collapse: collapse; table-layout: fixed; font-size: 12px; line-height: 1.08; font-weight: 700; }
+        .quote-table td { border: 1.5px solid #080808; height: .267in; padding: 3px 7px; vertical-align: middle; }
+        .quote-table td:first-child { width: 43.2%; }
+        .quote-table .label { background: linear-gradient(transparent 0 12%, #ffff00 12% 88%, transparent 88%); }
+        .quote-table .value { padding-left: 8px; font-weight: 700; }
+        .quote-table .currency { display: inline-block; width: .48in; }
+        .quote-table .amount { margin-left: .05in; }
+        .quote-table .center { text-align: center; letter-spacing: 0; }
+        .free-title { position: absolute; left: .89in; top: 5.98in; font-size: 12px; font-weight: 700; }
+        .free-list { position: absolute; left: 1.02in; right: .60in; top: 6.28in; display: grid; grid-template-columns: 1fr 1fr; column-gap: .42in; font-size: 12px; line-height: 1.34; }
+        .free-list ul { margin: 0; padding-left: .40in; }
+        .free-list li { padding-left: .02in; }
+        .warranty { position: absolute; left: .89in; right: .45in; top: 7.45in; font-size: 12px; line-height: 1.25; white-space: pre-line; }
+        .note { position: absolute; left: .89in; right: .45in; top: 7.86in; font-size: 12px; line-height: 1.25; }
+        .thanks { position: absolute; left: .89in; right: .45in; top: 8.48in; font-size: 12px; }
+        .closing { position: absolute; left: .89in; top: 8.98in; font-size: 12px; line-height: 1.42; }
+        .closing .name { font-weight: 700; }
+        .closing .role { font-style: italic; }
+        .closing .dealer { font-weight: 700; }
+        .cash .date { top: 1.64in; }
+        .cash .greeting { top: 1.96in; }
+        .cash .intro { top: 2.30in; }
+        .cash .quote-table { top: 2.79in; }
+        .cash .free-title { top: 4.83in; }
+        .cash .free-list { top: 5.14in; }
+        .cash .warranty { top: 6.55in; }
+        .cash .note { top: 7.18in; }
+        .cash .thanks { top: 7.76in; }
+        .cash .closing { top: 8.25in; }
+        @media screen { body { background:#e9e9e9 !important; padding: 12px; } .page { box-shadow: 0 1px 6px rgba(0,0,0,.2); margin: 0 auto; } }
+        @media print { html, body { background: #fff !important; margin:0; padding:0; } .page { margin: 0; box-shadow: none; } }
       `}</style>
 
+      <div className="brand">
+        <ToyotaEmblem />
+        <div className="brand-name">Toyota<br />Silang, Cavite</div>
+      </div>
+      <div className="rule" />
+      <div className="company">
+        <strong>Toyota Silang, Cavite Inc.</strong><br />
+        Km. 45 Emilio Aguinaldo Highway,<br />
+        Brgy. Luksuhin, Silang, Cavite<br />
+        Trunkline:<br />
+        (046) 412 1688
+      </div>
       <div className="date">{date}</div>
-      {p.type === "financing" ? <div className="name">{(p.customer_name || "").toUpperCase()}</div> : null}
-      <div className="salute">{p.type === "financing" ? "Dear Sir / Ma’am" : `Dear ${p.customer_name || "Customer"}`}</div>
-      <p className="p">We appreciate your interest in our vehicle line up. It would be a pleasure to present to you our vehicle quotation for {modelLine} as follows:</p>
+      <div className="greeting">{type === "financing" ? <>{customerName.toUpperCase()}<br /><br />{greeting}</> : greeting}</div>
+      <div className="intro">We appreciate your interest in our vehicle line up. It would be a pleasure to present to you our vehicle quotation for <b>{introLine}</b> as follows:</div>
 
-      <table className="box">
+      <table className="quote-table">
         <tbody>
-          <tr><td className="label">MODEL:</td><td className="value">{modelLine}</td></tr>
-          <tr><td className="label">UNIT PRICE:</td><td className="value">PHP {peso(p.unit_price)}</td></tr>
-          {p.type === "cash" ? (
+          <tr><td><span className="label">MODEL:</span></td><td className="value">{modelLine}</td></tr>
+          <tr><td><span className="label">UNIT PRICE:</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(unitPrice)}</span></td></tr>
+          {type === "financing" ? (
             <>
-              <tr><td className="label">{p.lto_years || 3} YRS LTO REG:</td><td className="value">{Number(p.lto_amount || 0) > 0 ? peso(p.lto_amount) : ""}</td></tr>
-              <tr><td className="label">COMPREHENSIVE INSURANCE:</td><td className="value">{cashInsuranceDisplay}</td></tr>
-              <tr><td className="label">DISCOUNT:</td><td className="value">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
-              <tr className="total"><td className="label">TOTAL:</td><td className="value">PHP      {peso(cashTotal)}</td></tr>
+              <tr><td><span className="label">{dpPercent || 0}% DOWN PAYMENT:</span></td><td className="value"><span className="currency"></span><span className="amount">{peso(dpAmount)}</span></td></tr>
+              <tr><td><span className="label">{ltoYears} YRS LTO REGISTRATION:</span></td><td className="value center">{ltoText}</td></tr>
+              <tr><td><span className="label">1YR COMPREHENSIVE INSURANCE w/ TPL:</span></td><td className="value center">{finInsuranceDisplay}</td></tr>
+              <tr><td><span className="label">BANK FEES:</span></td><td className="value center">{ltoText}</td></tr>
+              <tr><td><span className="label">DISCOUNT:</span></td><td className="value center">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
+              <tr><td><span className="label">TOTAL DOWN PAYMENT:</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(fin.netCashOut)}</span></td></tr>
+              <tr><td><span className="label">{termYears || ""}YRS AMORTIZATION</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(monthly)}</span></td></tr>
+              <tr><td><span className="label">COLOR OPTIONS:</span></td><td className="value">{clean(p.color_options)}</td></tr>
             </>
           ) : (
             <>
-              <tr><td className="label">{p.dp_percent ?? ""}% DOWN PAYMENT:</td><td className="value">{peso(p.dp_amount)}</td></tr>
-              <tr><td className="label">{p.lto_years || 3} YRS LTO REGISTRATION:</td><td className="value">{p.lto_text || "F R E E"}</td></tr>
-              <tr><td className="label">1YR COMPREHENSIVE INSURANCE w/ TPL:</td><td className="value">{finInsuranceDisplay}</td></tr>
-              <tr><td className="label">BANK FEES:</td><td className="value">{p.lto_text || "F R E E"}</td></tr>
-              <tr><td className="label">DISCOUNT:</td><td className="value">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
-              <tr className="total"><td className="label">TOTAL DOWN PAYMENT:</td><td className="value">PHP    {peso(finTotalDp)}</td></tr>
-              <tr className="total"><td className="label">{p.term_years || Math.round(Number(p.term_months || 0) / 12) || ""}YRS AMORTIZATION</td><td className="value">PHP     {peso(p.monthly_amortization)}</td></tr>
+              <tr><td><span className="label">{ltoYears} YRS LTO REG:</span></td><td className="value center">{ltoAmount > 0 ? peso(ltoAmount) : ""}</td></tr>
+              <tr><td><span className="label">COMPREHENSIVE INSURANCE:</span></td><td className="value center">{cashInsuranceDisplay}</td></tr>
+              <tr><td><span className="label">DISCOUNT:</span></td><td className="value center">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
+              <tr><td><span className="label">TOTAL:</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(cash.netCashOut)}</span></td></tr>
+              <tr><td><span className="label">COLOR OPTIONS:</span></td><td className="value">{clean(p.color_options)}</td></tr>
             </>
           )}
         </tbody>
       </table>
 
-      <div className="section">COLOR OPTIONS:</div>
-      <div className="colorValue">{p.color_options || ""}</div>
+      <div className="free-title">FREE ITEMS:</div>
+      <div className="free-list">
+        <ul>{freeItems.slice(0, Math.ceil(freeItems.length / 2)).map((item, i) => <li key={`l-${i}`}>{item}</li>)}</ul>
+        <ul>{freeItems.slice(Math.ceil(freeItems.length / 2)).map((item, i) => <li key={`r-${i}`}>{item}</li>)}</ul>
+      </div>
 
-      <div className="section">FREE ITEMS:</div>
-      <ul className="freebies">
-        {freeItems.map((item, idx) => <li key={idx}>{item}</li>)}
-      </ul>
-
-      <div><span className="section">WARRANTY:</span>  {p.warranty_years || 5} years or 140,000 kilometers, whichever comes first.</div>
-      <p className="note"><strong>NOTE:</strong> Stated prices are subject to change without prior notice. Delivery is subject to availability of unit upon confirmation of sale.</p>
-
-      <div className="closing">Thank you and we look forward to welcoming you as a valued client. </div>
-      <div className="closing" style={{marginTop:10}}>Best regards,</div>
-      <div className="sig">
-        <div className="nameLine">{p.mp_name || ""}</div>
-        <div>{p.mp_title || "Marketing Professional"}</div>
-        <div>Toyota Silang, Cavite Inc.</div>
-        {p.mp_phone ? <div>Mobile: {p.mp_phone}</div> : null}
-        {p.mp_email ? <div>Email: {p.mp_email}</div> : null}
+      <div className="warranty">
+        <b>WARRANTY:</b>{type === "cash" && isHev ? `\n- Vehicle: ${warrantyYears} years or 140,000 kilometers, whichever comes first.\n- HEV Battery: 8 years or 200,000 kilometers whichever comes first.` : ` ${warrantyYears} years or 140,000 kilometers, whichever comes first.`}
+      </div>
+      <div className="note"><b>NOTE:</b> <i>Stated prices are subject to change without prior notice. Delivery is subject to availability of unit upon confirmation of sale.</i></div>
+      <div className="thanks">Thank you and we look forward to welcoming you as a valued client.</div>
+      <div className="closing">
+        Best regards,<br /><br />
+        <span className="name">{mpName}</span><br />
+        <span className="role">{mpTitle}</span><br />
+        <span className="dealer">Toyota Silang, Cavite Inc.</span>
+        {mpPhone ? <><br />Mobile: {mpPhone}</> : null}
+        {mpEmail ? <><br />Email: {mpEmail}</> : null}
       </div>
     </div>
   );

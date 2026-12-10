@@ -471,7 +471,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     const snapshot = {
       costing_code: savedCode || 'DRAFT',
       customer_name: customerName || selectedLead?.prospect_name || '',
-      mp_name: mpName,
+      mp_name: mpName || '',
       group_name: groupName,
       costing_date: costingDate,
       notes,
@@ -479,8 +479,17 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
       input,
       result,
     };
-    localStorage.setItem(key, JSON.stringify(snapshot));
-    window.open(`/print/costing?draftKey=${encodeURIComponent(key)}&autoprint=1`, '_blank', 'noopener,noreferrer');
+    try {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    } catch (e: any) {
+      setSaveMsg(`Could not prepare print draft: ${e?.message || 'browser storage unavailable'}. Allow site storage and try again.`);
+      return;
+    }
+    const url = `/print/costing?draftKey=${encodeURIComponent(key)}&autoprint=1`;
+    const win = window.open(url, '_blank');
+    if (!win) {
+      setSaveMsg('Popup blocked. Allow popups for this site, then click Print / Save as PDF again. Your unsaved costing was not changed.');
+    }
   }
 
   function onCostingTypeChange(next: 'regular'|'pc') {

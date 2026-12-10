@@ -177,8 +177,17 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
     if (type==='cash' && cashTotals.insuranceExceedsCashOut) { setMsg('Insurance amount exceeds calculated cash-out. Adjust before printing.'); return; }
     if (type==='financing' && financingInsuranceExceedsCashOut) { setMsg('Insurance amount exceeds calculated cash-out. Adjust before printing.'); return; }
     const key = `quotation-print:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-    localStorage.setItem(key, JSON.stringify(payload()));
-    window.open(`/print/quotation?draftKey=${encodeURIComponent(key)}&autoprint=1`, '_blank', 'noopener,noreferrer');
+    try {
+      localStorage.setItem(key, JSON.stringify(payload()));
+    } catch (e: any) {
+      setMsg(`Could not prepare print draft: ${e?.message || 'browser storage unavailable'}. Allow site storage and try again.`);
+      return;
+    }
+    const url = `/print/quotation?draftKey=${encodeURIComponent(key)}&autoprint=1`;
+    const win = window.open(url, '_blank');
+    if (!win) {
+      setMsg('Popup blocked. Allow popups for this site, then click Print / Save as PDF again. Your unsaved quotation was not changed.');
+    }
   }
 
   return (

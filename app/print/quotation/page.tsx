@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PrintAuto } from "@/components/print/print-auto";
 import { QuotationPrintDocument, type QuotationPrintPayload } from "@/components/print/quotation-print-document";
 
@@ -8,8 +8,11 @@ export default function QuotationPrintPage() {
   const [payload, setPayload] = useState<QuotationPrintPayload | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [auto, setAuto] = useState(false);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (loadedRef.current) return;
+    loadedRef.current = true;
     const sp = new URLSearchParams(window.location.search);
     const id = sp.get("id");
     const draftKey = sp.get("draftKey");

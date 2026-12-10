@@ -15,7 +15,7 @@ export default async function CostingPage({ searchParams }: { searchParams: Prom
   return (
     <div className="page-container">
       <PageHeader eyebrow="Sales Tools" title="Costing Calculator" description="Internal manager-style costing. Auto-calculates discounts, cash-out, monthly amortization, and incentives from verified worksheet formulas." />
-      <CostingCalculator leads={leads} defaultLeadId={leadId} defaultCostingId={costingId} mpName={context.profile?.full_name ?? ""} mpEmail={context.profile?.email ?? ""} mpPhone={context.profile?.phone ?? ""} />
+      <CostingCalculator leads={leads} defaultLeadId={leadId} defaultCostingId={costingId} mpName={context.profile?.full_name?.trim() || context.profile?.email || ""} mpEmail={context.profile?.email ?? ""} mpPhone={context.profile?.phone ?? ""} />
     </div>
   );
 }

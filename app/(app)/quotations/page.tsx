@@ -16,7 +16,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
   return (
     <div className="page-container">
       <PageHeader eyebrow="Sales Tools" title="Quotation Generator" description="Generate cash or financing quotations from approved templates. Preview, save, download DOCX, and print/save as PDF in browser." />
-      <QuotationGenerator leads={leads} defaultLeadId={leadId} defaultCostingId={costingId} defaultQuotationId={quotationId} mpName={context.profile?.full_name ?? ""} mpEmail={context.profile?.email ?? ""} mpPhone={context.profile?.phone ?? ""} />
+      <QuotationGenerator leads={leads} defaultLeadId={leadId} defaultCostingId={costingId} defaultQuotationId={quotationId} mpName={context.profile?.full_name?.trim() || context.profile?.email || ""} mpEmail={context.profile?.email ?? ""} mpPhone={context.profile?.phone ?? ""} />
     </div>
   );
 }
