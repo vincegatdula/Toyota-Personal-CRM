@@ -1,7 +1,9 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { LogOut, Settings, Shield, User } from "lucide-react";
+import { useTheme } from "next-themes";
+import { LogOut, Moon, Settings, Shield, Sun, User } from "lucide-react";
 import { signOut } from "@/app/actions/auth";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -26,6 +28,14 @@ export function UserMenu({
   avatarUrl?: string | null;
   isAdmin?: boolean;
 }) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const darkMode = mounted && resolvedTheme === "dark";
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -55,6 +65,15 @@ export function UserMenu({
           <Link href="/settings">
             <Settings className="h-4 w-4" /> Settings
           </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={(e) => {
+            e.preventDefault();
+            setTheme(darkMode ? "light" : "dark");
+          }}
+        >
+          {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          {mounted ? (darkMode ? "Light mode" : "Dark mode") : "Theme"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <form action={signOut} className="p-1">

@@ -108,7 +108,7 @@ export function CostingPrintDocument(props: {
         <text x="19" y="90">CUSTOMER NAME</text>
         <text x="19" y="109">MARKETING PROFESSIONAL</text>
         <text x="19" y="127">UNIT</text>
-        <text x="210" y="90" className="bold">{customer}</text>
+        <text x="650" y="90" className="bold center">{customer}</text>
         <text x="650" y="109" className="bold center">{mpName}</text>
         <text x="650" y="127" className="bold center">{unit}</text>
         <path d="M1086 105 L1093 105 L1089.5 109 Z" fill="#777" />
@@ -309,7 +309,6 @@ export function CostingPrintDocument(props: {
         <text x="535" y="1210" className="center bold">NOTES</text>
         <text x="1015" y="1210" className="center bold">APPROVED BY</text>
 
-        {mpName ? <text x="148" y="1268" className="center">{mpName}</text> : null}
         {notes ? <text x="310" y="1240" className="small">{fitText(notes, 62)}</text> : null}
 
         <text x="148" y="1300" className="center bold">Group Sales Manager (GSM)</text>

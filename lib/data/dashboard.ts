@@ -219,15 +219,6 @@ export async function getDashboardData(
   const financingSelect = "id, financing_code, lead_id, date_submitted, date_approval, application_status, bank, date_released";
   const lostSelect = "id, lost_code, lead_id, date_marked_lost, primary_loss_reason, recoverable, recovery_status";
   const reservationSelect = "id, reservation_code, lead_id, reservation_date, current_status, expected_release_date";
-  const lostLeadIdsRes = await (context.isAdmin
-    ? supabase.from("leads").select("id").eq("pipeline_status", "Lost")
-    : supabase.from("leads").select("id").eq("owner_id", user.id).eq("pipeline_status", "Lost"));
-  const lostLeadIds = ((lostLeadIdsRes.data ?? []) as Array<{id:string}>).map((r)=>r.id).filter(Boolean);
-  const notLostLead = <T,>(q: T): T => {
-    const anyQ = q as unknown as { not: (column: string, operator: string, value: string) => T };
-    return lostLeadIds.length ? anyQ.not("lead_id", "in", `(${lostLeadIds.join(",")})`) : q;
-  };
-
   const [leadsTrendRes, leadsKpiRes, releasesTrendRes, releasesKpiRes, financingRes, lostKpiRes, reservationsKpiRes, pipelineLeadsRes, recentFinancingRes, recentLostRes] =
     await Promise.all([
       (() => {
@@ -258,7 +249,7 @@ export async function getDashboardData(
       (() => {
         let q = supabase.from("financing_applications").select(financingSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        q = notLostLead(q);
+        // Keep submitted/approved application milestones even if lead later becomes Lost.
         if (kpiStart || kpiEnd) {
           const start = kpiStart ?? "0001-01-01";
           const end = kpiEnd ?? "9999-12-31";
@@ -288,7 +279,6 @@ export async function getDashboardData(
       (() => {
         let q = supabase.from("financing_applications").select(financingSelect);
         if (!context.isAdmin) q = q.eq("owner_id", user.id);
-        q = notLostLead(q);
         if (kpiStart) q = q.gte("date_submitted", kpiStart);
         if (kpiEnd) q = q.lte("date_submitted", kpiEnd);
         return q.order("date_submitted", { ascending: false, nullsFirst: false }).limit(5);

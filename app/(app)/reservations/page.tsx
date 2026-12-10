@@ -91,8 +91,8 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Reservation</TableHead>
                 <TableHead>Prospect (C-No.)</TableHead>
+                <TableHead>Reservation</TableHead>
                 {isAdmin ? <TableHead>Owner</TableHead> : null}
                 <TableHead>Model / channel</TableHead>
                 <TableHead>Status</TableHead>
@@ -104,15 +104,15 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
               {result.rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell>
-                    <Link href={`/reservations/${row.id}/edit`} className="block hover:underline">
-                      <span className="block text-[12px] font-medium">{row.reservation_code}</span>
-                      <span className="block text-[10px] text-muted-foreground">Reserved {formatDate(row.reservation_date)}</span>
+                    <Link href={`/prospects/${row.lead_id}`} className="block hover:underline">
+                      <span className="block text-[12px] font-medium">{row.lead_code || "—"}</span>
+                      <span className="block text-[10px] text-muted-foreground">{row.prospect_name}</span>
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <Link href={`/prospects/${row.lead_id}`} className="block hover:underline">
-                      <span className="block text-[12px] font-medium">{row.lead_code}</span>
-                      <span className="block text-[10px] text-muted-foreground">{row.prospect_name}</span>
+                    <Link href={`/reservations/${row.id}/edit`} className="block hover:underline">
+                      <span className="block text-[12px] font-medium">{row.reservation_code}</span>
+                      <span className="block text-[10px] text-muted-foreground">Reserved {formatDate(row.reservation_date)}</span>
                     </Link>
                   </TableCell>
                   {isAdmin ? <TableCell><Badge tone="neutral">{profileLabel(profileMap.get(row.owner_id), row.owner_id)}</Badge></TableCell> : null}
