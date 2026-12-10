@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { computeCosting, DEFAULT_COSTING_RULE_CONFIG, computeAutoCmf } from "@/lib/costing/engine";
 import type { CostingRuleConfig } from "@/lib/costing/types";
 import type { CostingInputs } from "@/lib/costing/types";
+import { resolveToyotaInsureReferenceFields } from "@/lib/costing/reference-mapping";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -279,8 +280,10 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     setCommission(String(v.commission ?? 1000));
     setDoaf(String((v.metadata?.doaf ?? 0) || 0));
     if (v.model_group === 1 || v.model_group === 2) setGroup(String(v.model_group) as "1"|"2");
-    setDealerInsExpense(String(ins?.insurance_cost ?? 0));
-    setToyotaInsureSubsidy(ins?.isNoSubsidy ? "0" : String(ins?.subsidy ?? 0));
+    const insFields = resolveToyotaInsureReferenceFields(ins);
+    setDealerInsExpense(String(insFields.dealerInsuranceExpense ?? 0));
+    setToyotaInsureSubsidy(String(insFields.toyotaInsureSubsidy ?? 0));
+    setInsurance(String(insFields.insuranceFree ?? 0));
     setTmpRebate(String(reb?.metadata?.tmp_rebate ?? reb?.rebate_amount ?? 0));
     setCif(cf ? (cf.is_no_incentive ? "0" : String(cf.amount ?? 0)) : "0");
 
@@ -297,8 +300,9 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
       pdiGasPms: v.pdi_gas_pms ?? null,
       commission: v.commission ?? 1000,
       modelGroup: v.model_group ?? null,
-      dealerInsuranceExpense: ins?.insurance_cost ?? null,
-      toyotaInsureSubsidy: ins?.isNoSubsidy ? 0 : (ins?.subsidy ?? null),
+      dealerInsuranceExpense: insFields.dealerInsuranceExpense,
+      toyotaInsureSubsidy: insFields.toyotaInsureSubsidy,
+      insurance: insFields.insuranceFree,
       tmpRebate: reb ? (reb.metadata?.tmp_rebate ?? reb.rebate_amount ?? null) : null,
       cmyCashPromo: cf ? (cf.is_no_incentive ? 0 : (cf.amount ?? null)) : null,
     };
@@ -385,7 +389,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
   const overrides = useMemo(() => {
     if (!refSnapshot) return {} as Record<string,{from:unknown;to:unknown}>;
     const current: Record<string, unknown> = {
-      vehicleName, srp: n(srp), dealerPrice: n(dealerPrice), lto: n(lto), tint: n(tint), seatCover: n(seatCover), extendedWarranty: n(ew),
+      vehicleName, srp: n(srp), dealerPrice: n(dealerPrice), lto: n(lto), insurance: n(insurance), tint: n(tint), seatCover: n(seatCover), extendedWarranty: n(ew),
       modelGroup: Number(group), dealerInsuranceExpense: n(dealerInsExpense), toyotaInsureSubsidy: n(toyotaInsureSubsidy), tmpRebate: n(tmpRebate), cmyCashPromo: n(cif),
       aorPercent: aor.trim()==='' ? null : n(aor)/100, totalDiSiPercent: diSi.trim()==='' ? null : n(diSi)/100, bankName, termMonths: n(term),
     };
@@ -397,7 +401,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
       if (!same && !(from == null && (to === 0 || to === '' || to == null))) next[k] = { from, to };
     }
     return next;
-  }, [refSnapshot, vehicleName, srp, dealerPrice, lto, tint, seatCover, ew, group, dealerInsExpense, toyotaInsureSubsidy, tmpRebate, cif, aor, diSi, bankName, term]);
+  }, [refSnapshot, vehicleName, srp, dealerPrice, lto, insurance, tint, seatCover, ew, group, dealerInsExpense, toyotaInsureSubsidy, tmpRebate, cif, aor, diSi, bankName, term]);
   const overrideKey = JSON.stringify(overrides);
   const overrideConfirmedForCurrent = overrideConfirmed && overrideAckKey === overrideKey && overrideKey !== "{}";
 
@@ -438,7 +442,7 @@ export function CostingCalculator({ leads, defaultLeadId, defaultCostingId, mpNa
     setGroup(String(inp.modelGroup || '1') === '2' ? '2' : '1'); setSrp(String(inp.srp ?? 0)); setDealerPrice(String(inp.dealerPrice ?? 0));
     setDp(String(((inp.downPaymentPercent ?? 0) * 100) || 0)); setTerm(String(inp.termMonths ?? 0)); setAor(String(((inp.aorPercent ?? 0)*100)||0)); setDiSi(String(((inp.totalDiSiPercent ?? 0)*100)||0)); setSi(String(((inp.siPercent ?? 0)*100)||0));
     setCommission(String(inp.commission ?? 0)); setDealerDiscount(String(inp.dealerObligatedDiscount ?? 0)); setAdditionalRebate(String(inp.additionalRebate ?? 0)); setAdditionalDiscount(String(inp.additionalDiscount ?? 0)); setCif(String(inp.cmyCashPromo ?? 0)); setTmpRebate(String(inp.tmpRebate ?? 0)); setToyotaInsureSubsidy(String(inp.toyotaInsureSubsidy ?? 0));
-    setLto(String(inp.lto ?? 0)); setInsurance(String(inp.insurance ?? 0)); setTint(String(inp.tint ?? 0)); setFws(String(inp.fullWindshield ?? 0)); setSeatCover(String(inp.seatCover ?? 0)); setEwd(String(inp.ewd ?? 0)); setDoaf(String(inp.doaFee ?? 0)); setEw(String(inp.extendedWarranty ?? 0)); setPdi(String(inp.pdiGasPms ?? 0)); setCmf(String(inp.netCmf ?? 0)); setDealerInsExpense(String(inp.dealerInsuranceExpense ?? 0)); setPaidAccessories(String(inp.paidAccessories ?? 0));
+    setLto(String(inp.lto ?? 0)); setInsurance(String(inp.insurance ?? 0)); setInsurancePaid(String(inp.insurancePaid ?? 0)); setTint(String(inp.tint ?? 0)); setFws(String(inp.fullWindshield ?? 0)); setSeatCover(String(inp.seatCover ?? 0)); setEwd(String(inp.ewd ?? 0)); setDoaf(String(inp.doaFee ?? 0)); setEw(String(inp.extendedWarranty ?? 0)); setPdi(String(inp.pdiGasPms ?? 0)); setCmf(String(inp.netCmf ?? 0)); setDealerInsExpense(String(inp.dealerInsuranceExpense ?? 0)); setPaidAccessories(String(inp.paidAccessories ?? 0));
     setMode(inp.mode === 'manual' ? 'manual' : 'automatic'); setTarget((String(inp.targetUnitIncomePercent ?? 0.0126) === '0.01' ? '0.01' : '0.0126')); setBankName(inp.bankName || row.bank_name || ''); setNotes(row.notes || '');
     setAorMissing(!!inp.aorMissing); setDiSiMissing(!!inp.totalDiSiMissing);
     const loadedSnapshot = (inp.referenceSnapshot as Record<string, unknown> | null) || null;

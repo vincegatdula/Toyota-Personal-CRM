@@ -146,3 +146,43 @@ test("negative/zero cashout and missing rates are surfaced as warnings/values", 
   assert.ok(r.warnings.some((w) => w.toLowerCase().includes("cash-out")));
   assert.ok(r.warnings.some((w) => w.toLowerCase().includes("missing")));
 });
+
+test("Toyota Insure subsidy and Insurance (FREE) offset in Unit Income when equal", () => {
+  const base = { ...fixture, dealerObligatedDiscount: 28600, mode: "manual" as const, additionalDiscount: 0 };
+  const a = computeCosting({ ...base, toyotaInsureSubsidy: 12000, insurance: 12000 });
+  const b = computeCosting({ ...base, toyotaInsureSubsidy: 0, insurance: 0 });
+  assert.equal(a.unitIncome, b.unitIncome);
+  assert.equal(a.unitIncomePercent, b.unitIncomePercent);
+});
+
+test("Toyota Insure subsidy-only increases Unit Income by subsidy amount; insurance-only decreases it", () => {
+  const base = { ...fixture, dealerObligatedDiscount: 28600, mode: "manual" as const, additionalDiscount: 0 };
+  const a = computeCosting({ ...base, toyotaInsureSubsidy: 12000, insurance: 12000 });
+  const b = computeCosting({ ...base, toyotaInsureSubsidy: 0, insurance: 0 });
+  const c = computeCosting({ ...base, toyotaInsureSubsidy: 12000, insurance: 0 }); // subsidy only
+  const d = computeCosting({ ...base, toyotaInsureSubsidy: 0, insurance: 12000 }); // insurance only
+  assert.ok(Math.abs((c.unitIncome - a.unitIncome) - 12000) < 0.01);
+  assert.ok(Math.abs((b.unitIncome - d.unitIncome) - 12000) < 0.01);
+});
+
+test("C0024 illustrative calibrated snapshot: subsidy+insurance offset yields expected DOD and 1.26%", () => {
+  const snap: CostingInputs = {
+    vehicleName:'TEST', modelGroup:1, srp:1016000, dealerPrice:975891.202,
+    downPaymentPercent:0.2, termMonths:60, aorPercent:0.06, totalDiSiPercent:0.17, siPercent:0.03,
+    commission:1000, dealerObligatedDiscount:16600, additionalRebate:0, additionalDiscount:0, cmyCashPromo:0,
+    tmpRebate:0, toyotaInsureSubsidy:12000, lto:0, insurance:12000, insurancePaid:0, tint:0, fullWindshield:0, seatCover:0,
+    ewd:0, doorHandleFreebies:0, pdiGasPms:0, businessTax:0, costOfMoney:0, doaFee:0, extendedWarranty:0,
+    netCmf:0, dealerInsuranceExpense:0, paidAccessories:0, mode:'automatic', targetUnitIncomePercent:0.0126,
+  };
+  const auto = computeCosting(snap);
+  // zero-DOD baseline = unitIncome + usedDOD (automatic uses suggested)
+  const baseline = auto.unitIncome + auto.usedDealerObligatedDiscount;
+  assert.ok(Math.abs(baseline - 29368.57) < 0.1);
+  assert.equal(auto.suggestedDealerObligatedDiscount, 16600);
+  assert.equal(auto.usedDealerObligatedDiscount, 16600);
+  assert.ok(Math.abs(auto.unitIncome - 12768.57) < 0.1);
+  assert.equal(Number((auto.unitIncomePercent * 100).toFixed(2)), 1.26);
+
+  const manual286 = computeCosting({ ...snap, mode: 'manual', dealerObligatedDiscount: 28600 });
+  assert.ok(Math.abs(manual286.unitIncome - 768.57) < 0.1);
+});
