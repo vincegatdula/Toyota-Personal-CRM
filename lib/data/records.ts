@@ -194,6 +194,41 @@ export async function getFinancing(id: string) {
   return data ?? null;
 }
 
+export async function getFinancingBorrowers(financingApplicationId: string) {
+  const context = await getAuthContext();
+  const { supabase, user } = context;
+  if (!user) return [] as Array<Record<string, unknown>>;
+  const db = supabase as unknown as { from: (t: string) => { select: (cols: string) => { eq: (c: string, v: string) => { eq: (c: string, v: string) => Promise<{ data: unknown[] | null; error: { message?: string } | null }> } & Promise<{ data: unknown[] | null; error: { message?: string } | null }> } } };
+  const base = db.from("financing_borrowers").select("*").eq("financing_application_id", financingApplicationId);
+  const res = context.isAdmin ? await base : await base.eq("owner_id", user.id);
+  const { data, error } = res;
+  if (error) {
+    // Table may not exist before migration approval/application.
+    const msg = String(error.message || "").toLowerCase();
+    if (msg.includes("financing_borrowers") && (msg.includes("does not exist") || msg.includes("schema cache") || msg.includes("relation"))) return [];
+    throw new Error(`Could not load financing borrower details: ${error.message ?? "unknown error"}`);
+  }
+  return (data ?? []) as Array<Record<string, unknown>>;
+}
+
+export async function getFinancingPrintData(id: string) {
+  const context = await getAuthContext();
+  const { supabase, user } = context;
+  if (!user) return null;
+  let appQuery = supabase.from("financing_applications").select("*").eq("id", id);
+  if (!context.isAdmin) appQuery = appQuery.eq("owner_id", user.id);
+  const { data: app, error } = await appQuery.maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!app) return null;
+
+  let leadQuery = supabase.from("leads").select("id,lead_code,prospect_name,preferred_model,contact_number,email,location,lead_source").eq("id", app.lead_id);
+  if (!context.isAdmin) leadQuery = leadQuery.eq("owner_id", user.id);
+  const { data: lead } = await leadQuery.maybeSingle();
+
+  const borrowers = await getFinancingBorrowers(id);
+  return { app, lead: lead ?? null, borrowers };
+}
+
 export type ReservationRow = Reservation & WithLead;
 
 export async function listReservations(
@@ -407,3 +442,41 @@ export type LeadPicker = Pick<
   Lead,
   "id" | "lead_code" | "prospect_name" | "preferred_model" | "lead_source"
 >;
+
+export type FinancingBankRateOption = {
+  id: string;
+  bank_name: string;
+  term_months: number;
+  aor_percent: number | null;
+  is_available: boolean;
+};
+
+export async function getPublishedFinancingBankRates(): Promise<FinancingBankRateOption[]> {
+  const { supabase } = await getAuthContext();
+  type AnyQ = { eq: (...a: unknown[]) => AnyQ; order: (...a: unknown[]) => AnyQ; limit: (...a: unknown[]) => AnyQ; maybeSingle: () => Promise<{ data: { id?: string } | null; error: unknown }>; } & Promise<{ data: unknown[] | null; error: unknown }>;
+  const db = supabase as unknown as { from: (table: string) => { select: (cols: string) => AnyQ } };
+  const versionRes = await db
+    .from("costing_reference_versions")
+    .select("id")
+    .eq("status", "published")
+    .order("published_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const versionId = (versionRes.data as { id?: string } | null)?.id;
+  if (!versionId) return [];
+  const ratesRes = await db
+    .from("costing_bank_rates")
+    .select("id,bank_name,term_months,aor_percent,is_available")
+    .eq("version_id", versionId)
+    .order("bank_name")
+    .order("term_months");
+  if (ratesRes.error) return [];
+  return (((ratesRes.data ?? []) as Array<Record<string, unknown>>)).map((r) => ({
+    id: String(r.id ?? ""),
+    bank_name: String(r.bank_name ?? ""),
+    term_months: Number(r.term_months),
+    aor_percent: r.aor_percent == null ? null : Number(r.aor_percent),
+    is_available: r.is_available !== false,
+  }));
+}

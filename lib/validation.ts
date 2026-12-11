@@ -58,6 +58,59 @@ export const activitySchema = z.object({
   outcome: optionalText,
 });
 
+const optionalMoney = z
+  .union([z.string(), z.number()])
+  .optional()
+  .transform((v) => {
+    if (v === undefined || v === null || v === "") return undefined;
+    const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, ""));
+    return Number.isFinite(n) ? n : undefined;
+  });
+
+const optionalInt = z
+  .union([z.string(), z.number()])
+  .optional()
+  .transform((v) => {
+    if (v === undefined || v === null || v === "") return undefined;
+    const n = typeof v === "number" ? v : Number(String(v));
+    return Number.isFinite(n) ? Math.floor(n) : undefined;
+  });
+
+// Borrower fields are intentionally optional for partial saves; parsed server-side by prefixed form keys.
+export const borrowerSchema = z.object({
+  relationship_to_principal: optionalText,
+  last_name: optionalText,
+  first_name: optionalText,
+  middle_name: optionalText,
+  contact_number: optionalText,
+  birth_date: optionalDate,
+  birth_place: optionalText,
+  citizenship: optionalText,
+  civil_status: optionalText,
+  email_address: z.string().trim().optional().transform((v) => (v === "" ? undefined : v)).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), { message: "Enter a valid borrower email address" }),
+  mothers_maiden_name: optionalText,
+  complete_home_address: optionalText,
+  housing_status: optionalText,
+  telephone_number: optionalText,
+  number_of_dependents: optionalInt,
+  years_stayed: optionalMoney,
+  employer_business_name: optionalText,
+  employer_business_address: optionalText,
+  business_telephone_number: optionalText,
+  years_with_company: optionalMoney,
+  position_title: optionalText,
+  tin_number: optionalText,
+  sss_gsis_number: optionalText,
+  monthly_salary_income: optionalMoney,
+  main_bank_and_branch: optionalText,
+  bank_year_opened: optionalText,
+  bank_account_number: optionalText,
+  other_source_of_income: optionalText,
+});
+
+export type FinancingBorrowerInput = z.infer<typeof borrowerSchema>;
+void (null as unknown as FinancingBorrowerInput | undefined);
+
 export const financingSchema = z.object({
   lead_id: z.string().uuid("Select a prospect"),
   date_submitted: optionalDate,
@@ -65,21 +118,54 @@ export const financingSchema = z.object({
   preferred_model: optionalText,
   bank: optionalText,
   application_status: requiredText("Application status", 120),
+  source_costing_id: z.string().uuid().optional().or(z.literal("")).transform((v)=>v||undefined),
+  source_quotation_id: z.string().uuid().optional().or(z.literal("")).transform((v)=>v||undefined),
   date_approval: optionalDate,
-  approved_dp: z
-    .union([z.string(), z.number()])
-    .optional()
-    .transform((v) => {
-      if (v === undefined || v === "") return undefined;
-      const n = typeof v === "number" ? v : Number(v);
-      return Number.isFinite(n) ? n : undefined;
-    }),
+  approved_dp: optionalMoney,
   date_released: optionalDate,
   remarks: optionalText,
   update_master_preferred_model: z
     .union([z.string(), z.boolean()])
     .optional()
     .transform((v) => v === "on" || v === "true" || v === true),
+
+  // Phase 1 expansion
+  application_date: optionalDate,
+  grm: optionalText,
+  mp_name: optionalText,
+  best_time_to_call: optionalText,
+  attachments_note: optionalText,
+  domain_email: optionalText,
+  source_of_sale: optionalText,
+  unit_price: optionalMoney,
+  downpayment_value: optionalMoney,
+  downpayment_type: z.string().optional().transform((v) => (v === "percentage" || v === "amount" ? v : undefined)),
+  amount_financed: optionalMoney,
+  term_months: optionalInt,
+  monthly_amortization: optionalMoney,
+  amortization_method: optionalText,
+  amortization_rate_percent: optionalMoney,
+  amortization_factor: optionalMoney,
+  amortization_bank_rate_id: optionalText,
+  buyer_type: optionalText,
+  purpose_of_buying: optionalText,
+  existing_loans: z.preprocess((v) => {
+    if (v === undefined || v === null || v === "") return [];
+    if (Array.isArray(v)) return v.map(String).map((s) => s.trim()).filter(Boolean);
+    return [String(v).trim()].filter(Boolean);
+  }, z.array(z.string())),
+  has_co_borrower: z.union([z.string(), z.boolean()]).optional().transform((v) => v === "on" || v === "true" || v === true),
+  remove_co_borrower: z.union([z.string(), z.boolean()]).optional().transform((v) => v === "on" || v === "true" || v === true),
+}).superRefine((val, ctx) => {
+  if (val.downpayment_type && val.downpayment_value != null && val.downpayment_value < 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["downpayment_value"], message: "Downpayment cannot be negative." });
+  }
+  if (val.downpayment_type === "percentage" && val.downpayment_value != null && val.downpayment_value > 100) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["downpayment_value"], message: "Downpayment percentage cannot exceed 100%." });
+  }
+  if (val.unit_price != null && val.unit_price < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["unit_price"], message: "Unit price cannot be negative." });
+  if (val.term_months != null && val.term_months <= 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["term_months"], message: "Term must be greater than 0." });
+  if (val.amount_financed != null && val.amount_financed < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["amount_financed"], message: "Amount financed cannot be negative." });
 });
 
 export const reservationSchema = z.object({

@@ -3,6 +3,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { FinancingForm } from "@/components/financing/form";
 import { getLeadPicker } from "@/lib/data/leads";
 import { getOptions, getVehicleModels } from "@/lib/data/options";
+import { getPublishedFinancingBankRates } from "@/lib/data/records";
+import { getAuthContext } from "@/lib/auth";
 import { todayISO } from "@/lib/dates";
 
 export const metadata: Metadata = { title: "New financing application" };
@@ -13,10 +15,12 @@ export default async function NewFinancingPage({
   searchParams: Promise<{ leadId?: string }>;
 }) {
   const { leadId } = await searchParams;
-  const [leads, options, models] = await Promise.all([
+  const [leads, options, models, bankRates, context] = await Promise.all([
     getLeadPicker(),
     getOptions(),
     getVehicleModels(),
+    getPublishedFinancingBankRates(),
+    getAuthContext(),
   ]);
 
   return (
@@ -24,7 +28,7 @@ export default async function NewFinancingPage({
       <PageHeader
         eyebrow="Financing"
         title="New application"
-        description="Attach the application to a prospect so the approval and release history stays together."
+        description="Capture application, borrower, and auto-computed financing details. Monthly amortization uses the configured published bank AOR rate for the selected term."
       />
       <FinancingForm
         leads={leads}
@@ -32,6 +36,8 @@ export default async function NewFinancingPage({
         models={models}
         defaultLeadId={leadId}
         today={todayISO()}
+        mpName={context.profile?.full_name ?? ""}
+        bankRates={bankRates}
       />
     </div>
   );

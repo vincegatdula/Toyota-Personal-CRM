@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
 import { revalidatePath } from "next/cache";
@@ -8,6 +9,8 @@ import { actionError, n, type ActionState } from "@/lib/actions-helpers";
 import type { FinancingApplication } from "@/types/database";
 import { todayISO } from "@/lib/dates";
 import { shouldAdvanceStatus } from "@/lib/lead-status";
+import { isMissingFinancingExpansionSchemaError } from "@/lib/financing/schema-compat";
+import { calculateAmountFinanced, calculateDownpaymentAmount, calculateMonthlyAmortization } from "@/lib/financing/amortization";
 
 function revalidateFinancing(leadId?: string) {
   revalidatePath("/financing");
@@ -64,6 +67,35 @@ async function syncLeadForFinancing(
   });
 }
 
+function hasBorrowerData(b: Record<string, unknown> | undefined | null) {
+  if (!b) return false;
+  return Object.entries(b).some(([k, v]) => {
+    if (k === "relationship_to_principal") return false;
+    return v !== undefined && v !== null && String(v).trim() !== "";
+  });
+}
+
+async function getPublishedBankRates(supabase: Awaited<ReturnType<typeof requireAuthContext>>["supabase"]) {
+  // Reuse published costing bank rates (source of AOR). Read-only.
+  type AnyQ = { eq: (...a: unknown[]) => AnyQ; order: (...a: unknown[]) => AnyQ; limit: (...a: unknown[]) => AnyQ; maybeSingle: () => Promise<{ data: { id?: string } | null }>; then?: unknown } & Promise<{ data: unknown[] | null }>;
+  const db = supabase as unknown as { from: (table: string) => { select: (cols: string) => AnyQ } };
+  const versionRes = await db
+    .from("costing_reference_versions")
+    .select("id")
+    .eq("status", "published")
+    .order("published_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const versionId = (versionRes.data as { id?: string } | null)?.id;
+  if (!versionId) return [] as Array<Record<string, unknown>>;
+  const ratesRes = await db
+    .from("costing_bank_rates")
+    .select("id,bank_name,term_months,aor_percent,is_available")
+    .eq("version_id", versionId);
+  return ((ratesRes.data ?? []) as Array<Record<string, unknown>>);
+}
+
 export async function saveFinancing(
   _prev: ActionState,
   formData: FormData,
@@ -82,10 +114,44 @@ export async function saveFinancing(
     const { data: lead } = await leadQuery.maybeSingle();
     if (!lead) throw new Error("That prospect does not exist in your account.");
 
-    const values = {
+    // Canonical source value is Prospect.lead_source. Financing form label is "Source of Sale".
+    // Keep legacy financing_applications.source_of_sale in sync for backward compatibility.
+    const canonicalSource = parsed.lead_source ?? parsed.source_of_sale ?? null;
+    const leadUpdates: { lead_source?: string | null } = {};
+    // Financing model selection must NOT modify master prospect preferred_model.
+    // Update prospect lead_source when the financing form submits the field (including intentional clear).
+    const rawForm = formToObject(formData);
+    const leadSourceWasSubmitted = Object.prototype.hasOwnProperty.call(rawForm, "lead_source");
+    if (leadSourceWasSubmitted) leadUpdates.lead_source = canonicalSource;
+    if (Object.keys(leadUpdates).length > 0) {
+      let leadUpdate = supabase.from("leads").update(leadUpdates).eq("id", parsed.lead_id);
+      if (!context.isAdmin) leadUpdate = leadUpdate.eq("owner_id", user.id);
+      const { error: leadUpdateError } = await leadUpdate;
+      if (leadUpdateError) throw new Error(leadUpdateError.message);
+    }
+
+    const downpaymentAmount = calculateDownpaymentAmount(parsed.unit_price, parsed.downpayment_type ?? null, parsed.downpayment_value);
+    const computedAmountFinanced = calculateAmountFinanced(parsed.unit_price, downpaymentAmount);
+    const amountFinanced = parsed.amount_financed ?? computedAmountFinanced ?? null;
+    const bankRates = await getPublishedBankRates(supabase);
+    const amort = calculateMonthlyAmortization({
+      unitPrice: parsed.unit_price ?? null,
+      downpaymentType: parsed.downpayment_type ?? null,
+      downpaymentValue: parsed.downpayment_value ?? null,
+      amountFinancedOverride: amountFinanced,
+      termMonths: parsed.term_months ?? null,
+      bankName: parsed.bank ?? null,
+      bankRates,
+    });
+
+    // If no applicable rate exists, do not fabricate monthly amortization. Allow save with null amortization.
+    const wantsAmortCalc = Boolean(parsed.bank && parsed.term_months && amountFinanced != null);
+    void wantsAmortCalc;
+
+    const legacyValues = {
       lead_id: parsed.lead_id,
       date_submitted: parsed.date_submitted ?? null,
-      lead_source: parsed.lead_source ?? null,
+      lead_source: canonicalSource,
       preferred_model: parsed.preferred_model ?? null,
       bank: parsed.bank ?? null,
       application_status: parsed.application_status,
@@ -95,11 +161,127 @@ export async function saveFinancing(
       remarks: parsed.remarks ?? null,
     };
 
-    if (parsed.update_master_preferred_model && parsed.preferred_model) {
-      let leadUpdate = supabase.from("leads").update({ preferred_model: parsed.preferred_model }).eq("id", parsed.lead_id);
-      if (!context.isAdmin) leadUpdate = leadUpdate.eq("owner_id", user.id);
-      await leadUpdate;
+    const expandedValues: any = {
+      ...legacyValues,
+      application_date: parsed.application_date ?? parsed.date_submitted ?? null,
+      grm: parsed.grm ?? null,
+      mp_name: parsed.mp_name ?? null,
+      best_time_to_call: parsed.best_time_to_call ?? null,
+      attachments_note: parsed.attachments_note ?? null,
+      domain_email: parsed.domain_email ?? null,
+      source_of_sale: canonicalSource,
+      unit_price: parsed.unit_price ?? null,
+      downpayment_value: parsed.downpayment_value ?? null,
+      downpayment_type: (parsed.downpayment_type ?? null) as "percentage" | "amount" | null,
+      amount_financed: amountFinanced,
+      term_months: parsed.term_months ?? null,
+      monthly_amortization: wantsAmortCalc ? amort.monthlyAmortization : (parsed.monthly_amortization ?? null),
+      amortization_method: wantsAmortCalc ? amort.method : (parsed.amortization_method ?? null),
+      amortization_rate_percent: wantsAmortCalc ? amort.aorPercent : (parsed.amortization_rate_percent ?? null),
+      amortization_factor: null as number | null,
+      amortization_bank_rate_id: wantsAmortCalc ? amort.matchedRateId : (parsed.amortization_bank_rate_id ?? null),
+      amortization_calculated_at: wantsAmortCalc ? (amort.monthlyAmortization != null ? new Date().toISOString() : null) : null,
+      buyer_type: parsed.buyer_type ?? null,
+      purpose_of_buying: parsed.purpose_of_buying ?? null,
+      existing_loans: parsed.existing_loans ?? [],
+      // Persist only when schema supports (additive migration 0012). Fallback strips on missing column.
+      ...(parsed.source_costing_id ? { source_costing_id: parsed.source_costing_id } : {}),
+      ...(parsed.source_quotation_id ? { source_quotation_id: parsed.source_quotation_id } : {}),
+    };
+
+    const raw = formToObject(formData);
+    const pick = (prefix: string, key: string) => {
+      const v = raw[`${prefix}_${key}`];
+      if (v === undefined || v === null) return null;
+      const s = String(v).trim();
+      return s === "" ? null : s;
+    };
+    const pickNum = (prefix: string, key: string) => {
+      const v = pick(prefix, key);
+      if (v == null) return null;
+      const num = Number(String(v).replace(/,/g, ""));
+      return Number.isFinite(num) ? num : null;
+    };
+    const pickInt = (prefix: string, key: string) => {
+      const v = pickNum(prefix, key);
+      return v == null ? null : Math.floor(v);
+    };
+    const borrowerPayload = (role: "principal" | "co_borrower") => ({
+      financing_application_id: "",
+      owner_id: lead.owner_id,
+      borrower_role: role,
+      relationship_to_principal: role === "co_borrower" ? pick(role, "relationship_to_principal") : null,
+      last_name: pick(role, "last_name"),
+      first_name: pick(role, "first_name"),
+      middle_name: pick(role, "middle_name"),
+      contact_number: pick(role, "contact_number"),
+      birth_date: pick(role, "birth_date"),
+      birth_place: pick(role, "birth_place"),
+      citizenship: pick(role, "citizenship"),
+      civil_status: pick(role, "civil_status"),
+      email_address: pick(role, "email_address"),
+      mothers_maiden_name: pick(role, "mothers_maiden_name"),
+      complete_home_address: pick(role, "complete_home_address"),
+      housing_status: pick(role, "housing_status"),
+      telephone_number: pick(role, "telephone_number"),
+      number_of_dependents: pickInt(role, "number_of_dependents"),
+      years_stayed: pickNum(role, "years_stayed"),
+      employer_business_name: pick(role, "employer_business_name"),
+      employer_business_address: pick(role, "employer_business_address"),
+      business_telephone_number: pick(role, "business_telephone_number"),
+      years_with_company: pickNum(role, "years_with_company"),
+      position_title: pick(role, "position_title"),
+      tin_number: pick(role, "tin_number"),
+      sss_gsis_number: pick(role, "sss_gsis_number"),
+      monthly_salary_income: pickNum(role, "monthly_salary_income"),
+      main_bank_and_branch: pick(role, "main_bank_and_branch"),
+      bank_year_opened: pick(role, "bank_year_opened"),
+      bank_account_number: pick(role, "bank_account_number"),
+      other_source_of_income: pick(role, "other_source_of_income"),
+      updated_at: new Date().toISOString(),
+    });
+
+    const principalRaw = borrowerPayload("principal") as unknown as Record<string, unknown>;
+    const coBorrowerRaw = borrowerPayload("co_borrower") as unknown as Record<string, unknown>;
+    const principalData = hasBorrowerData(principalRaw) ? principalRaw : null;
+    const coBorrowerData = parsed.has_co_borrower && hasBorrowerData(coBorrowerRaw) ? coBorrowerRaw : null;
+    const wantsCoBorrowerRemove = Boolean(id && parsed.remove_co_borrower && !parsed.has_co_borrower);
+
+    async function upsertBorrowers(financingApplicationId: string) {
+      // Only touch borrowers when migration/schema is present and there is data/change.
+      if (principalData) {
+        const borrowersDb = supabase as unknown as { from: (t: string) => { upsert: (v: Record<string, unknown>, o: { onConflict: string }) => Promise<{ error: { message?: string } | null }> } };
+        const { error } = await borrowersDb.from("financing_borrowers").upsert(
+          { ...principalData, financing_application_id: financingApplicationId },
+          { onConflict: "financing_application_id,borrower_role" },
+        );
+        if (error) throw new Error(error.message);
+      }
+      if (coBorrowerData) {
+        const borrowersDb = supabase as unknown as { from: (t: string) => { upsert: (v: Record<string, unknown>, o: { onConflict: string }) => Promise<{ error: { message?: string } | null }> } };
+        const { error } = await borrowersDb.from("financing_borrowers").upsert(
+          { ...coBorrowerData, financing_application_id: financingApplicationId },
+          { onConflict: "financing_application_id,borrower_role" },
+        );
+        if (error) throw new Error(error.message);
+      }
+      if (wantsCoBorrowerRemove) {
+        const delDb = supabase as unknown as { from: (t: string) => { delete: () => { eq: (c: string, v: string) => { eq: (c: string, v: string) => { eq: (c: string, v: string) => Promise<{ error: { message?: string } | null }> } } } } };
+        const base = delDb.from("financing_borrowers").delete().eq("financing_application_id", financingApplicationId).eq("borrower_role", "co_borrower");
+        const delRes = context.isAdmin
+          ? await (base as unknown as Promise<{ error: { message?: string } | null }>)
+          : await base.eq("owner_id", user.id);
+        if (delRes.error) throw new Error(delRes.error.message);
+      }
     }
+
+      async function stripUnknownSourceCols(values: Record<string, unknown>) {
+        const v = { ...values };
+        // source reference columns require proposed migration 0012; keep save working pre-migration.
+        delete (v as any).source_costing_id;
+        delete (v as any).source_quotation_id;
+        return v;
+      }
 
       if (id) {
         let beforeQuery = supabase
@@ -108,12 +290,36 @@ export async function saveFinancing(
           .eq("id", id);
         if (!context.isAdmin) beforeQuery = beforeQuery.eq("owner_id", user.id);
         const { data: before } = await beforeQuery.maybeSingle();
-        let updateQuery = supabase
-          .from("financing_applications")
-          .update(values);
+
+        let updateQuery = supabase.from("financing_applications").update(expandedValues as any);
         if (!context.isAdmin) updateQuery = updateQuery.eq("owner_id", user.id);
-        const { error } = await updateQuery.eq("id", id);
+        let { error } = await updateQuery.eq("id", id);
+        if (error && /source_(costing|quotation)_id/.test(error.message || "")) {
+          const fallback = await stripUnknownSourceCols(expandedValues);
+          let retry = supabase.from("financing_applications").update(fallback as any);
+          if (!context.isAdmin) retry = retry.eq("owner_id", user.id);
+          const r2 = await retry.eq("id", id);
+          error = r2.error;
+        }
+        if (error && isMissingFinancingExpansionSchemaError(error.message)) {
+          // Backward compat for environments where Phase 1 migration is not applied yet.
+          const requiresExpansionSchema = Boolean(
+            principalData || coBorrowerData || wantsCoBorrowerRemove ||
+            parsed.grm || parsed.mp_name || parsed.best_time_to_call || parsed.attachments_note || parsed.domain_email || parsed.source_of_sale ||
+            parsed.application_date ||
+            parsed.unit_price != null || parsed.downpayment_value != null || parsed.downpayment_type || amountFinanced != null || parsed.term_months != null ||
+            amort.monthlyAmortization != null || parsed.buyer_type || parsed.purpose_of_buying || (parsed.existing_loans?.length ?? 0) > 0
+          );
+          if (requiresExpansionSchema) {
+            throw new Error("Financing form expansion requires database migration 0011_financing_borrower_details.sql to be applied before saving borrower/amortization/expanded fields. Existing core financing fields were not partially saved.");
+          }
+          let legacyUpdate = supabase.from("financing_applications").update(legacyValues as any);
+          if (!context.isAdmin) legacyUpdate = legacyUpdate.eq("owner_id", user.id);
+          const legacy = await legacyUpdate.eq("id", id);
+          error = legacy.error;
+        }
         if (error) throw new Error(error.message);
+
         if (before && before.application_status !== parsed.application_status) {
           await supabase.from("lead_activities").insert({
             lead_id: parsed.lead_id,
@@ -124,15 +330,62 @@ export async function saveFinancing(
             created_by: user.id,
           });
         }
-        // Financing application status is independent of prospect lifecycle status.;
+        // Financing application status is independent of prospect lifecycle status.
+        try {
+          await upsertBorrowers(id);
+        } catch (e) {
+          if (isMissingFinancingExpansionSchemaError(e instanceof Error ? e.message : String(e))) {
+            if (principalData || coBorrowerData || wantsCoBorrowerRemove) {
+              throw new Error("Application was saved, but borrower details require migration 0011_financing_borrower_details.sql. Please apply migration before saving borrower details.");
+            }
+          } else {
+            throw e;
+          }
+        }
         redirectTo = "/financing";
       } else {
-        const { data, error } = await supabase
+        let insertResult = await supabase
           .from("financing_applications")
-          .insert({ ...values, owner_id: lead.owner_id })
+          .insert({ ...expandedValues, owner_id: lead.owner_id } as any)
           .select("id")
           .single();
+        if (insertResult.error && /source_(costing|quotation)_id/.test(insertResult.error.message || "")) {
+          const fallback = await stripUnknownSourceCols(expandedValues);
+          insertResult = await supabase
+            .from("financing_applications")
+            .insert({ ...fallback, owner_id: lead.owner_id } as any)
+            .select("id")
+            .single();
+        }
+        if (insertResult.error && isMissingFinancingExpansionSchemaError(insertResult.error.message)) {
+          const hasExpansionData = Boolean(
+            principalData || coBorrowerData ||
+            parsed.grm || parsed.mp_name || parsed.best_time_to_call || parsed.attachments_note || parsed.domain_email || parsed.source_of_sale ||
+            parsed.unit_price != null || parsed.downpayment_value != null || parsed.downpayment_type || parsed.amount_financed != null || parsed.term_months != null ||
+            amort.monthlyAmortization != null || parsed.buyer_type || parsed.purpose_of_buying || (parsed.existing_loans?.length ?? 0) > 0
+          );
+          if (hasExpansionData) {
+            throw new Error("Financing form expansion requires database migration 0011_financing_borrower_details.sql to be applied before saving borrower/amortization/expanded fields. No partial record was saved.");
+          }
+          insertResult = await supabase
+            .from("financing_applications")
+            .insert({ ...legacyValues, owner_id: lead.owner_id } as any)
+            .select("id")
+            .single();
+        }
+        const { data, error } = insertResult;
         if (error || !data) throw new Error(error?.message || "Could not save application");
+        try {
+          await upsertBorrowers(data.id);
+        } catch (e) {
+          if (isMissingFinancingExpansionSchemaError(e instanceof Error ? e.message : String(e))) {
+            if (principalData || coBorrowerData) {
+              throw new Error(`Application ${data.id} was created, but borrower details require migration 0011_financing_borrower_details.sql. Please apply migration before saving borrower details.`);
+            }
+          } else {
+            throw e;
+          }
+        }
         await supabase.from("lead_activities").insert({
           lead_id: parsed.lead_id,
           owner_id: lead.owner_id,
@@ -188,7 +441,7 @@ export async function updateFinancingStatus(formData: FormData) {
     summary: `Financing status changed from ${before.application_status} to ${status}`,
     created_by: user.id,
   });
-  // Financing application status is independent of prospect lifecycle status.;
+  // Financing application status is independent of prospect lifecycle status.
   revalidateFinancing(before.lead_id);
 }
 

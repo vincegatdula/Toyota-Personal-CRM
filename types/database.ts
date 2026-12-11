@@ -83,6 +83,70 @@ export interface FinancingApplication {
   import_batch_id: string | null;
   created_at: string;
   updated_at: string;
+  // Phase 1 expansion (nullable for pre-migration rows / backward compat)
+  application_date?: string | null;
+  grm?: string | null;
+  mp_name?: string | null;
+  best_time_to_call?: string | null;
+  attachments_note?: string | null;
+  domain_email?: string | null;
+  source_of_sale?: string | null;
+  unit_price?: number | null;
+  downpayment_value?: number | null;
+  downpayment_type?: 'percentage' | 'amount' | null;
+  amount_financed?: number | null;
+  term_months?: number | null;
+  monthly_amortization?: number | null;
+  amortization_method?: string | null;
+  amortization_rate_percent?: number | null;
+  amortization_factor?: number | null;
+  amortization_bank_rate_id?: string | null;
+  amortization_calculated_at?: string | null;
+  buyer_type?: string | null;
+  purpose_of_buying?: string | null;
+  existing_loans?: string[] | null;
+  // Source traceability (additive migration required; nullable for backward compat)
+  source_costing_id?: string | null;
+  source_quotation_id?: string | null;
+}
+
+export type FinancingBorrowerRole = 'principal' | 'co_borrower';
+
+export interface FinancingBorrower {
+  id: string;
+  financing_application_id: string;
+  owner_id: string;
+  borrower_role: FinancingBorrowerRole;
+  relationship_to_principal: string | null;
+  last_name: string | null;
+  first_name: string | null;
+  middle_name: string | null;
+  contact_number: string | null;
+  birth_date: string | null;
+  birth_place: string | null;
+  citizenship: string | null;
+  civil_status: string | null;
+  email_address: string | null;
+  mothers_maiden_name: string | null;
+  complete_home_address: string | null;
+  housing_status: string | null;
+  telephone_number: string | null;
+  number_of_dependents: number | null;
+  years_stayed: number | null;
+  employer_business_name: string | null;
+  employer_business_address: string | null;
+  business_telephone_number: string | null;
+  years_with_company: number | null;
+  position_title: string | null;
+  tin_number: string | null;
+  sss_gsis_number: string | null;
+  monthly_salary_income: number | null;
+  main_bank_and_branch: string | null;
+  bank_year_opened: string | null;
+  bank_account_number: string | null;
+  other_source_of_income: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Reservation {
@@ -242,6 +306,7 @@ export interface Database {
       leads: TableShape<Lead>;
       lead_activities: TableShape<LeadActivity>;
       financing_applications: TableShape<FinancingApplication>;
+      financing_borrowers: TableShape<FinancingBorrower>;
       reservations: TableShape<Reservation>;
       vehicle_releases: TableShape<VehicleRelease>;
       lost_sales: TableShape<LostSale>;

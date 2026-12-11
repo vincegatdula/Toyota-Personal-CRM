@@ -255,7 +255,10 @@ export interface LeadPickerItem {
   prospect_name: string;
   preferred_model: string | null;
   lead_source: string | null;
-  pipeline_status: string;
+  pipeline_status?: string | null;
+  contact_number?: string | null;
+  email?: string | null;
+  location?: string | null;
 }
 
 export async function getLeadPicker(): Promise<LeadPickerItem[]> {
@@ -264,12 +267,12 @@ export async function getLeadPicker(): Promise<LeadPickerItem[]> {
   if (!user) return [];
   let query = supabase
     .from("leads")
-    .select("id, lead_code, prospect_name, preferred_model, lead_source, pipeline_status")
+    .select("id, lead_code, prospect_name, preferred_model, lead_source, pipeline_status, contact_number, email, location")
     .eq("is_archived", false)
     .order("prospect_name", { ascending: true });
   if (!context.isAdmin) query = query.eq("owner_id", user.id);
   const { data } = await query;
-  return data ?? [];
+  return (data ?? []) as LeadPickerItem[];
 }
 
 export interface FollowUpBucket {
