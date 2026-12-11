@@ -11,9 +11,9 @@ function fmtDate(v: string | undefined) {
   } else {
     // No stored date: use current Asia/Manila calendar date.
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-    const y = parts.find(p=>p.type==='year')?.value || '2026';
-    const m = parts.find(p=>p.type==='month')?.value || '01';
-    const day = parts.find(p=>p.type==='day')?.value || '01';
+    const y = parts.find(p => p.type === 'year')?.value || '2026';
+    const m = parts.find(p => p.type === 'month')?.value || '01';
+    const day = parts.find(p => p.type === 'day')?.value || '01';
     d = new Date(`${y}-${m}-${day}T00:00:00`);
   }
   const safe = Number.isNaN(d.getTime()) ? new Date() : d;
@@ -55,13 +55,11 @@ export type QuotationPrintPayload = {
 
 function ToyotaEmblem() {
   return (
-    <svg viewBox="0 0 100 70" aria-label="Toyota emblem" role="img">
-      <g fill="none" stroke="#111" strokeWidth="5.2">
-        <ellipse cx="50" cy="35" rx="43" ry="29" />
-        <ellipse cx="50" cy="31" rx="14" ry="26" />
-        <ellipse cx="50" cy="30" rx="33" ry="13" />
-      </g>
-    </svg>
+    <img
+      src="/brand/toyota-logo.svg"
+      alt="Toyota emblem"
+      className="toyota-emblem"
+    />
   );
 }
 
@@ -113,7 +111,7 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
         html, body { margin: 0; padding: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; color: #080808; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .page { position: relative; width: 8.5in; height: 11in; margin: 0 auto; padding: 0; background: #fff; overflow: hidden; }
         .brand { position: absolute; left: .89in; top: .29in; height: .43in; display: flex; align-items: center; gap: .10in; }
-        .brand svg { width: .57in; height: .39in; display:block; }
+        .brand .toyota-emblem { width: .57in; height: .39in; display: block; object-fit: contain;}
         .brand-name { border-left: 2px solid #111; padding-left: .10in; font-weight: 700; font-size: 14px; line-height: 1.02; color:#111; }
         .rule { position: absolute; left: .89in; right: .87in; top: .735in; height: 3px; background: #111; }
         .company { position: absolute; left: .89in; top: .80in; color: #858585; font-size: 12px; line-height: 1.17; }
