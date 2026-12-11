@@ -124,14 +124,7 @@ export async function saveFinancing(
             created_by: user.id,
           });
         }
-        await syncLeadForFinancing(
-          supabase,
-          user.id,
-          parsed.lead_id,
-          lead.owner_id,
-          parsed.application_status,
-          context.isAdmin,
-        );
+        // Financing application status is independent of prospect lifecycle status.;
         redirectTo = "/financing";
       } else {
         const { data, error } = await supabase
@@ -195,14 +188,7 @@ export async function updateFinancingStatus(formData: FormData) {
     summary: `Financing status changed from ${before.application_status} to ${status}`,
     created_by: user.id,
   });
-  await syncLeadForFinancing(
-    supabase,
-    user.id,
-    before.lead_id,
-    before.owner_id,
-    status,
-    context.isAdmin,
-  );
+  // Financing application status is independent of prospect lifecycle status.;
   revalidateFinancing(before.lead_id);
 }
 
@@ -214,9 +200,13 @@ export async function deleteFinancing(formData: FormData) {
   let deleteQuery = supabase
     .from("financing_applications")
     .delete()
-    .eq("id", id);
+    .eq("id", id)
+    .select("id, lead_id")
+    .maybeSingle();
   if (!context.isAdmin) deleteQuery = deleteQuery.eq("owner_id", user.id);
-  await deleteQuery;
-  revalidateFinancing();
+  const { data, error } = await deleteQuery;
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Financing application not found or you do not have access.");
+  revalidateFinancing(data.lead_id);
   redirect("/financing");
 }

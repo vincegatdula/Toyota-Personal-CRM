@@ -36,7 +36,7 @@ export default async function EditFinancingPage({
             action={deleteFinancing}
             id={record.id}
             label="Delete"
-            message="Delete this financing application? The prospect and other records are kept."
+            message={`Delete financing application ${record.financing_code}? This will not delete the prospect or other related records.`}
           />
         }
       />
