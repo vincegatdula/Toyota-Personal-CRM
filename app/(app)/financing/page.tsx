@@ -40,7 +40,7 @@ export default async function FinancingPage({ searchParams }: { searchParams: Pr
   const hasExplicitDateRange = Boolean(rawDateRange.from || rawDateRange.to || rawDateRange.preset);
   const dateRange = hasExplicitDateRange
     ? resolveDateRange(rawDateRange)
-    : resolveDateRange({ preset: "this_month" });
+    : resolveDateRange({ preset: "all_time" });
   const filters = {
     q: one(params.q),
     status: one(params.status),
@@ -79,9 +79,10 @@ export default async function FinancingPage({ searchParams }: { searchParams: Pr
           </Select></FilterField>
         ) : null}
         <FilterField label="Status"><Select name="status" defaultValue={filters.status ?? ""} className="h-10 w-full sm:min-w-36">
-          <option value="">All statuses</option>
+          <option value="">Active (default)</option>
+          <option value="all">All applications (incl. closed)</option>
           <option value="pending">Pending / in progress</option>
-          <option value="lost">Lost prospect (historical)</option>
+          <option value="lost">Closed prospect (historical)</option>
           {(statuses.length ? statuses : FINANCING_STATUS_FALLBACK).map((status) => (<option key={status} value={status}>{status}</option>))}
         </Select></FilterField>
         <FilterField label="Bank"><Select name="bank" defaultValue={filters.bank ?? ""} className="h-10 w-full sm:min-w-36">

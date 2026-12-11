@@ -228,29 +228,28 @@ export default async function ProspectDetailPage({
               {financing.length === 0 ? (
                 <p className="text-[12px] text-muted-foreground">None.</p>
               ) : (
-                financing.map((application) => { const app = application as unknown as Record<string, unknown>; return (
+                financing.map((application) => (
                   <Link
-                    key={String(app.id ?? "")}
-                    href={`/financing/${String(app.id ?? "")}/edit`}
+                    key={application.id}
+                    href={`/financing/${application.id}/edit`}
                     className="flex items-center justify-between rounded-lg border border-border px-3 py-2 hover:bg-secondary/30"
                   >
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-[11px]">
-                          {String(app.application_code ?? "—")}
+                          {application.financing_code}
                         </span>
                         <span className="text-[12px]">
-                          {String(app.bank_name ?? "") || "Bank TBD"}
+                          {application.bank || "Bank TBD"}
                         </span>
                       </div>
                       <div className="text-[11px] text-muted-foreground">
-                        {String(app.vehicle_variant ?? "") || "Vehicle TBD"}
+                        {application.preferred_model || "Vehicle TBD"}
                       </div>
                     </div>
-                    <FinancingBadge status={String(app.status ?? "")} />
+                    <FinancingBadge status={application.application_status} />
                   </Link>
-                );
-                })
+                ))
               )}
             </CardContent>
           </Card>

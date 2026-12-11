@@ -1,4 +1,5 @@
 import { getAuthContext } from "@/lib/auth";
+import { CLOSED_PIPELINE_STATUSES, FINANCING_STATUS_FALLBACK } from "@/lib/constants";
 import { todayISO } from "@/lib/dates";
 import type {
   FinancingApplication,
@@ -7,6 +8,11 @@ import type {
   Reservation,
   VehicleRelease,
 } from "@/types/database";
+
+const TERMINAL_FINANCING_STATUSES = new Set(["Released", "Declined", "Customer withdrew"]);
+const ACTIVE_FINANCING_STATUSES = FINANCING_STATUS_FALLBACK.filter(
+  (status) => !TERMINAL_FINANCING_STATUSES.has(status),
+);
 
 export interface PagedFilters {
   q?: string;
@@ -113,32 +119,44 @@ export async function listFinancing(
     const clause = `financing_code.ilike.${term},bank.ilike.${term},preferred_model.ilike.${term}`;
     query = ids.length ? query.or(`${clause},lead_id.in.(${ids.join(",")})`) : query.or(clause);
   }
-  if (filters.status === "pending") {
+  const showAll = filters.status === "all";
+  const showLost = filters.status === "lost";
+  const showPending = filters.status === "pending";
+  const hasSpecificStatus = Boolean(filters.status) && !showAll && !showLost && !showPending;
+
+  if (showPending) {
     query = query.in("application_status", [
       "For assessment",
       "Application submitted",
       "Pending documents",
       "Pending unit",
     ]);
-  } else if (filters.status && filters.status !== "lost") {
-    query = query.eq("application_status", filters.status);
+  } else if (hasSpecificStatus) {
+    // Specific status selected (including Approved/Released/Declined/Customer withdrew etc.)
+    query = query.eq("application_status", filters.status!);
   }
   if (filters.bank) query = query.eq("bank", filters.bank);
   if (filters.from) query = query.gte("date_submitted", filters.from);
   if (filters.to) query = query.lte("date_submitted", filters.to);
 
-  // Hide applications whose prospect is currently Lost from the normal Financing view.
-  // Historical data remains in DB and is visible from prospect history / reports logic as appropriate.
-  const { data: lostLeadRows } = await (context.isAdmin ? supabase.from("leads").select("id").eq("pipeline_status", "Lost") : supabase.from("leads").select("id").eq("owner_id", user.id).eq("pipeline_status", "Lost"));
+  const { data: lostLeadRows } = await (
+    context.isAdmin
+      ? supabase.from("leads").select("id").in("pipeline_status", [...CLOSED_PIPELINE_STATUSES])
+      : supabase.from("leads").select("id").eq("owner_id", user.id).in("pipeline_status", [...CLOSED_PIPELINE_STATUSES])
+  );
   const lostLeadIds = (lostLeadRows ?? []).map((r: { id: string }) => r.id).filter(Boolean);
-  const showLost = filters.status === "lost";
   if (showLost) {
     if (lostLeadIds.length) query = query.in("lead_id", lostLeadIds);
     else return { rows: [], count: 0, page, pageSize };
-  } else if (lostLeadIds.length) {
-    // PostgREST in() expects quoted list for UUIDs; use not in filter via or/negated in workaround.
-    query = query.not("lead_id", "in", `(${lostLeadIds.join(",")})`);
+  } else if (!filters.status || filters.status === "active") {
+    // Default/active view: active applications (includes Approved), not terminal, and prospect not closed/lost.
+    // Explicit date range may still be applied above.
+    query = query.in("application_status", ACTIVE_FINANCING_STATUSES);
+    if (lostLeadIds.length) {
+      query = query.not("lead_id", "in", `(${lostLeadIds.join(",")})`);
+    }
   }
+  // "all" shows all applications including closed/terminal; specific terminal statuses remain queryable.
 
   const { data, count, error } = await query
     .order("date_submitted", { ascending: false, nullsFirst: false })
