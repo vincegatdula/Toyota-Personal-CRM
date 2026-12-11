@@ -197,14 +197,13 @@ export async function deleteFinancing(formData: FormData) {
   const { supabase, user } = context;
   const id = n(formData.get("id"));
   if (!id) return;
-  let deleteQuery = supabase
+  const baseQuery = supabase
     .from("financing_applications")
     .delete()
     .eq("id", id)
-    .select("id, lead_id")
-    .maybeSingle();
-  if (!context.isAdmin) deleteQuery = deleteQuery.eq("owner_id", user.id);
-  const { data, error } = await deleteQuery;
+    .select("id, lead_id");
+  const scopedQuery = context.isAdmin ? baseQuery : baseQuery.eq("owner_id", user.id);
+  const { data, error } = await scopedQuery.maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Financing application not found or you do not have access.");
   revalidateFinancing(data.lead_id);
