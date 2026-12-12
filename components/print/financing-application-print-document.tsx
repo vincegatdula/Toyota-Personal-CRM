@@ -150,8 +150,8 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
           --page-h: 297mm;
           --page-margin: 0.25in;
         }
-        .sheet { width: var(--page-w); height: var(--page-h); margin: 12px auto; background: #fff; overflow: hidden; padding: var(--page-margin); }
-        .form-frame { width: 100%; height: 100%; border: var(--b-outer); background:#fff; overflow:hidden; display:flex; flex-direction:column; font-size: 7.2pt; line-height: 1.08; }
+        .sheet { width: var(--page-w); min-height: var(--page-h); margin: 12px auto; background: #fff; overflow: visible; padding: var(--page-margin); }
+        .form-frame { width: 100%; min-height: calc(var(--page-h) - (var(--page-margin) * 2)); border: var(--b-outer); background:#fff; overflow:visible; display:flex; flex-direction:column; font-size: 7.2pt; line-height: 1.08; }
         .cell { min-width: 0; }
         .gray { background: #c9c9c9; }
         .center { display: flex; align-items: center; justify-content: center; text-align: center; }
@@ -159,24 +159,22 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
         .value { padding: 1px 4px; font-size: 8pt; font-weight: 700; background:#fff; text-align:center; display:flex; align-items:center; justify-content:center; overflow:hidden; word-break:break-word; }
         .center-val { display:flex; align-items:center; justify-content:center; text-align:center; }
         .blackbar { background: #000; color: #fff; font-weight: 700; text-align: center; display: flex; align-items: center; justify-content: center; letter-spacing: .15px; font-size: 8.5pt; min-height: 18px; border-bottom: var(--b-section); padding: 1px 4px; }
-        .header { height: 0.92in; display: grid; grid-template-columns: 41.2% 58.8%; flex: 0 0 0.92in; border-bottom: var(--b-section); }
-        .brand { border-right: var(--b-section); display: flex; align-items: center; padding: 4px 8px; gap: 8px; min-width:0; }
+        .top-grid { display: grid; grid-template-columns: 41.2% 58.8%; grid-template-rows: minmax(0.88in, auto) auto; flex: 0 0 auto; border-bottom: var(--b-section); align-items:stretch; }
+        .brand { grid-column:1; grid-row:1; border-right: var(--b-section); border-bottom: var(--b-section); display: flex; align-items: center; padding: 4px 8px; gap: 8px; min-width:0; min-height:0.88in; }
         .brand-mark { width: 78px; height: 52px; flex: 0 0 78px; display:block; object-fit: contain; }
         .brand-divider { width: 2px; align-self: stretch; background: #111; flex:0 0 2px; }
         .brand-name { font-size: 15pt; line-height: .98; font-weight: 700; letter-spacing: -.6px; text-align:left; }
-        .top-fields { display: grid; grid-template-rows: 22px 22px 1fr; min-width:0; }
-        .top-field { display: grid; grid-template-rows: 12px 1fr; border-bottom: var(--b-inner); min-width:0; }
-        .top-field:last-child { border-bottom: 0; grid-template-rows: 12px 1fr; }
-        .top-field .top-label { background: #c9c9c9; font-weight: 700; font-size: 6.8pt; padding: 0 4px; border-bottom: var(--b-inner); text-align:center; display:flex; align-items:center; justify-content:center; }
-        .top-value { padding: 1px 4px; font-size: 7pt; font-weight: 700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden; word-break:break-word; min-height:0; }
-        .top-field.remarks .top-value { min-height: 24px; }
-        .meta { height: 42px; flex: 0 0 42px; display: grid; grid-template-columns: 41.2% 58.8%; border-bottom: var(--b-section); }
-        .meta-left { display: grid; grid-template-rows: repeat(3, 1fr); border-right: var(--b-section); }
-        .meta-row { display: grid; grid-template-columns: 40% 60%; border-bottom: var(--b-inner); }
+        .top-right { grid-column:2; grid-row:1 / span 2; display: grid; grid-template-rows: auto auto minmax(40px, 1fr); min-width:0; border-left: 0; }
+        .top-field { display: grid; grid-template-rows: 12px auto; border-bottom: var(--b-inner); min-width:0; }
+        .top-field:last-child { border-bottom: 0; grid-template-rows: 12px 1fr; min-height:0; }
+        .top-field .top-label { background: #c9c9c9; font-weight: 700; font-size: 6.8pt; padding: 0 4px; border-bottom: var(--b-inner); text-align:center; display:flex; align-items:center; justify-content:center; min-height:12px; }
+        .top-value { padding: 2px 4px; font-size: 7pt; font-weight: 700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:visible; word-break:break-word; white-space:normal; min-height:10px; line-height:1.15; }
+        .top-field.remarks .top-value { min-height: 34px; height:100%; align-items:center; }
+        .meta-left { grid-column:1; grid-row:2; display: grid; grid-template-rows: repeat(3, minmax(14px, auto)); border-right: var(--b-section); min-width:0; }
+        .meta-row { display: grid; grid-template-columns: 40% 60%; border-bottom: var(--b-inner); min-height:14px; }
         .meta-row:last-child { border-bottom: 0; }
         .meta-row .label { justify-content: flex-start; text-align: left; padding-left: 4px; display:flex; align-items:center; border-right: var(--b-inner); font-size:6.8pt; font-weight:700; }
-        .meta-row .value { padding: 1px 4px; font-size: 7.6pt; display:flex; align-items:center; justify-content:flex-start; text-align:left; font-weight:700; overflow:hidden; }
-        .meta-right { background:#fff; }
+        .meta-row .value { padding: 1px 4px; font-size: 7.6pt; display:flex; align-items:center; justify-content:flex-start; text-align:left; font-weight:700; overflow:visible; white-space:normal; word-break:break-word; }
         .application-title { height: 20px; flex: 0 0 20px; font-size:8.8pt; }
         .vehicle-info { height: 46px; flex: 0 0 46px; display: grid; grid-template-rows: 23px 23px; border-bottom: var(--b-section); }
         .vehicle-row { display: grid; grid-template-columns: 16.5% 41.5% 16.5% 25.5%; border-bottom: var(--b-inner); }
@@ -241,7 +239,7 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
         .employment-row .label { display:flex; align-items:center; justify-content:center; border-right: var(--b-inner); padding:1px 3px; font-size:6.6pt; line-height:1.05; }
         .employment-row .value { background:#fff; display:flex; align-items:center; justify-content:center; text-align:center; padding:1px 4px; overflow:hidden; word-break:break-word; font-size:7.2pt; }
         .additional-title { height:20px; flex:0 0 20px; font-size:8.2pt; }
-        .additional-space { height:14px; flex:0 0 14px; border-bottom: var(--b-section); background:#fff; }
+        .additional-space { height:8px; flex:0 0 8px; border-bottom: var(--b-section); background:#fff; }
         .additional-grid { height:66px; flex:0 0 66px; display:grid; grid-template-rows:repeat(3,1fr); border-bottom: var(--b-section); }
         .additional-row { display:grid; grid-template-columns:16.5% 8.5% 16.5% 8.5% 17% 8.5% 24.5%; border-bottom: var(--b-inner); }
         .additional-row:last-child { border-bottom:0; }
@@ -251,8 +249,9 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
         .legal { min-height:32px; flex:0 0 auto; border-bottom: var(--b-inner); font-size:6.2pt; line-height:1.15; padding:2px 4px; text-align:center; display:flex; align-items:center; justify-content:center; }
         .source { height:14px; flex:0 0 14px; text-align:center; padding:1px 6px 0; font-size:6pt; display:flex; align-items:center; justify-content:center; }
         @media print {
-          html, body { width:210mm; height:297mm; background:#fff; margin:0; padding:0; }
-          .sheet { margin:0; box-shadow:none; width:210mm; height:297mm; }
+          html, body { width:210mm; min-height:297mm; background:#fff; margin:0; padding:0; }
+          .sheet { margin:0; box-shadow:none; width:210mm; min-height:297mm; height:auto; overflow:visible; }
+          .form-frame { min-height: calc(297mm - (var(--page-margin) * 2)); height:auto; overflow:visible; }
           .toolbar { display:none !important; }
         }
         @media screen { body { background:#e9e9e9; } .sheet { box-shadow:0 1px 6px rgba(0,0,0,.2); } }
@@ -261,26 +260,22 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
 
       <main className="sheet" aria-label="Toyota Silang credit application form">
         <div className="form-frame">
-        <header className="header">
+        <section className="top-grid">
           <div className="brand">
             <img src="/brand/toyota-logo.svg" alt="Toyota" className="brand-mark" />
             <div className="brand-divider"></div>
             <div className="brand-name">Toyota<br />Silang, Cavite</div>
           </div>
-          <div className="top-fields">
+          <div className="top-right">
             <div className="top-field"><div className="top-label">BEST TIME TO CALL</div><div className="top-value">{displayValue(app.best_time_to_call)}</div></div>
             <div className="top-field"><div className="top-label">ATTACHMENTS</div><div className="top-value">{displayValue(app.attachments_note)}</div></div>
             <div className="top-field remarks"><div className="top-label">REMARKS / DOMAIN EMAIL</div><div className="top-value">{displayValue(app.domain_email || app.remarks)}</div></div>
           </div>
-        </header>
-
-        <section className="meta">
           <div className="meta-left">
             <div className="meta-row"><div className="label gray">DATE</div><div className="value">{appDate}</div></div>
             <div className="meta-row"><div className="label gray">GRM</div><div className="value">{displayValue(app.grm)}</div></div>
             <div className="meta-row"><div className="label gray">MP</div><div className="value">{displayValue(app.mp_name)}</div></div>
           </div>
-          <div className="meta-right"></div>
         </section>
 
         <div className="blackbar application-title">CREDIT APPLICATION FOR INDIVIDUAL &amp; SINGLE PROPRIETORSHIP</div>
