@@ -69,11 +69,11 @@ export function CostingPrintDocument(props: {
   return (
     <div className="page">
       <style>{`
-        @page { size: 8.5in 9.931in; margin: 0; }
+        @page { size: A4 portrait; margin: 0; }
         * { box-sizing: border-box; }
-        html, body { margin: 0; padding: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; }
-        .page { width: 8.5in; height: 9.931in; margin: 0 auto; background: white; overflow: hidden; }
-        svg { display: block; width: 100%; height: 100%; }
+        html, body { margin: 0; padding: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .page { width: 210mm; min-height: 297mm; margin: 0 auto; background: white; overflow: hidden; padding: 0.25in; }
+        svg { display: block; width: 100%; height: auto; }
         text { font-family: Arial, Helvetica, sans-serif; fill: #000; font-size: 13px; }
         .bold { font-weight: 700; }
         .italic { font-style: italic; font-weight: 700; }
@@ -83,11 +83,13 @@ export function CostingPrintDocument(props: {
         .right { text-anchor: end; }
         .center { text-anchor: middle; }
         @media print {
-          html, body { width: 8.5in; height: 9.931in; margin: 0; }
-          .page { margin: 0; page-break-after: avoid; }
+          html, body { width: 210mm; min-height: 297mm; margin: 0; }
+          .page { margin: 0; page-break-after: avoid; width: 210mm; min-height: 297mm; box-shadow:none; }
         }
+        @media screen { body { background:#e9e9e9; padding:12px; } .page { box-shadow:0 1px 6px rgba(0,0,0,.2); } }
       `}</style>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1114 1304" preserveAspectRatio="none">
+      <div style={{width:'100%', maxWidth:'100%'}}>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1114 1304" preserveAspectRatio="xMidYMin meet" style={{width:'100%',height:'auto',display:'block'}}>
         <rect x="0.5" y="0.5" width="1113" height="1303" className="line" strokeWidth="1.5" />
 
         <line x1="0" y1="59" x2="1114" y2="59" className="line" />
@@ -315,6 +317,7 @@ export function CostingPrintDocument(props: {
         <text x="855" y="1300" className="center bold">VSM</text>
         <text x="1025" y="1300" className="center bold">GM</text>
       </svg>
+      </div>
     </div>
   );
 }

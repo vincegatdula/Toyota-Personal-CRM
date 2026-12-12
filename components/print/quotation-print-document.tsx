@@ -106,10 +106,11 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
   return (
     <div className={`page ${type}`}>
       <style>{`
-        @page { size: 8.5in 11in; margin: 0; }
+        @page { size: A4 portrait; margin: 0; }
         * { box-sizing: border-box; }
         html, body { margin: 0; padding: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; color: #080808; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .page { position: relative; width: 8.5in; height: 11in; margin: 0 auto; padding: 0; background: #fff; overflow: hidden; }
+        .page { position: relative; width: 210mm; height: 297mm; margin: 0 auto; padding: 0; background: #fff; overflow: hidden; }
+        .page-inner { position:absolute; left:0; top:0; width:8.5in; height:11in; transform-origin: top left; transform: scale(0.9724409449); }
         .brand { position: absolute; left: .89in; top: .29in; height: .43in; display: flex; align-items: center; gap: .10in; }
         .brand .toyota-emblem { width: .57in; height: .39in; display: block; object-fit: contain;}
         .brand-name { border-left: 2px solid #111; padding-left: .10in; font-weight: 700; font-size: 14px; line-height: 1.02; color:#111; }
@@ -149,9 +150,10 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
         .cash .thanks { top: 7.76in; }
         .cash .closing { top: 8.25in; }
         @media screen { body { background:#e9e9e9 !important; padding: 12px; } .page { box-shadow: 0 1px 6px rgba(0,0,0,.2); margin: 0 auto; } }
-        @media print { html, body { background: #fff !important; margin:0; padding:0; } .page { margin: 0; box-shadow: none; } }
+        @media print { html, body { background: #fff !important; margin:0; padding:0; width:210mm; height:297mm; } .page { margin: 0; box-shadow: none; width:210mm; height:297mm; } }
       `}</style>
 
+      <div className="page-inner">
       <div className="brand">
         <ToyotaEmblem />
         <div className="brand-name">Toyota<br />Silang, Cavite</div>
@@ -213,6 +215,7 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
         <span className="dealer">Toyota Silang, Cavite Inc.</span>
         {mpPhone ? <><br />Mobile: {mpPhone}</> : null}
         {mpEmail ? <><br />Email: {mpEmail}</> : null}
+      </div>
       </div>
     </div>
   );

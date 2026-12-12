@@ -136,7 +136,7 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
   return (
     <div className="print-shell">
       <style>{`
-        @page { size: 8.2in 13.08in; margin: 0; }
+        @page { size: A4 portrait; margin: 0; }
         * { box-sizing: border-box; }
         html, body { margin: 0; padding: 0; background: #fff; color: #050505; font-family: Arial, Helvetica, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .print-shell { background: #fff; min-height: 100vh; }
@@ -146,72 +146,73 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
           --b-outer: 3px solid #000;
           --b-section: 2px solid #000;
           --b-inner: 1px solid #000;
-          --page-w: 8.2in;
-          --page-h: 13.08in;
+          --page-w: 210mm;
+          --page-h: 297mm;
           --page-margin: 0.25in;
         }
         .sheet { width: var(--page-w); height: var(--page-h); margin: 12px auto; background: #fff; overflow: hidden; padding: var(--page-margin); }
-        .form-frame { width: 100%; height: 100%; border: var(--b-outer); background:#fff; overflow:hidden; display:flex; flex-direction:column; font-size: 6.8pt; line-height: 1.08; }
+        .form-frame { width: 100%; height: 100%; border: var(--b-outer); background:#fff; overflow:hidden; display:flex; flex-direction:column; font-size: 7.2pt; line-height: 1.08; }
         .cell { min-width: 0; }
         .gray { background: #c9c9c9; }
         .center { display: flex; align-items: center; justify-content: center; text-align: center; }
-        .label { font-size: 6.6pt; text-align: center; padding: 2px 3px; }
-        .value { padding: 2px 4px; font-size: 7.4pt; font-weight: 700; background:#fff; text-align:center; display:flex; align-items:center; justify-content:center; overflow:hidden; word-break:break-word; }
+        .label { font-size: 7pt; text-align: center; padding: 1px 3px; }
+        .value { padding: 1px 4px; font-size: 8pt; font-weight: 700; background:#fff; text-align:center; display:flex; align-items:center; justify-content:center; overflow:hidden; word-break:break-word; }
         .center-val { display:flex; align-items:center; justify-content:center; text-align:center; }
-        .blackbar { background: #000; color: #fff; font-weight: 700; text-align: center; display: flex; align-items: center; justify-content: center; letter-spacing: .15px; font-size: 8.4pt; min-height: 20px; border-bottom: var(--b-section); padding: 1px 4px; }
-        .header { height: 1.0in; display: grid; grid-template-columns: 41.2% 58.8%; flex: 0 0 1.0in; border-bottom: var(--b-section); }
-        .brand { border-right: var(--b-section); display: flex; align-items: center; padding: 6px 8px; gap: 8px; min-width:0; }
-        .brand-mark { width: 82px; height: 56px; flex: 0 0 82px; display:block; object-fit: contain; }
+        .blackbar { background: #000; color: #fff; font-weight: 700; text-align: center; display: flex; align-items: center; justify-content: center; letter-spacing: .15px; font-size: 8.5pt; min-height: 18px; border-bottom: var(--b-section); padding: 1px 4px; }
+        .header { height: 0.92in; display: grid; grid-template-columns: 41.2% 58.8%; flex: 0 0 0.92in; border-bottom: var(--b-section); }
+        .brand { border-right: var(--b-section); display: flex; align-items: center; padding: 4px 8px; gap: 8px; min-width:0; }
+        .brand-mark { width: 78px; height: 52px; flex: 0 0 78px; display:block; object-fit: contain; }
         .brand-divider { width: 2px; align-self: stretch; background: #111; flex:0 0 2px; }
-        .brand-name { font-size: 16pt; line-height: .98; font-weight: 700; letter-spacing: -.6px; text-align:left; }
-        .top-fields { display: grid; grid-template-rows: repeat(3, 1fr); min-width:0; }
-        .top-field { display: grid; grid-template-rows: 14px 1fr; border-bottom: var(--b-inner); min-width:0; }
-        .top-field:last-child { border-bottom: 0; }
-        .top-field .top-label { background: #c9c9c9; font-weight: 700; font-size: 6.8pt; padding: 1px 4px; border-bottom: var(--b-inner); text-align:center; display:flex; align-items:center; justify-content:center; }
-        .top-value { padding: 2px 4px; font-size: 7pt; font-weight: 700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden; word-break:break-word; }
-        .meta { height: 48px; flex: 0 0 48px; display: grid; grid-template-columns: 41.2% 58.8%; border-bottom: var(--b-section); }
+        .brand-name { font-size: 15pt; line-height: .98; font-weight: 700; letter-spacing: -.6px; text-align:left; }
+        .top-fields { display: grid; grid-template-rows: 22px 22px 1fr; min-width:0; }
+        .top-field { display: grid; grid-template-rows: 12px 1fr; border-bottom: var(--b-inner); min-width:0; }
+        .top-field:last-child { border-bottom: 0; grid-template-rows: 12px 1fr; }
+        .top-field .top-label { background: #c9c9c9; font-weight: 700; font-size: 6.8pt; padding: 0 4px; border-bottom: var(--b-inner); text-align:center; display:flex; align-items:center; justify-content:center; }
+        .top-value { padding: 1px 4px; font-size: 7pt; font-weight: 700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden; word-break:break-word; min-height:0; }
+        .top-field.remarks .top-value { min-height: 24px; }
+        .meta { height: 42px; flex: 0 0 42px; display: grid; grid-template-columns: 41.2% 58.8%; border-bottom: var(--b-section); }
         .meta-left { display: grid; grid-template-rows: repeat(3, 1fr); border-right: var(--b-section); }
         .meta-row { display: grid; grid-template-columns: 40% 60%; border-bottom: var(--b-inner); }
         .meta-row:last-child { border-bottom: 0; }
-        .meta-row .label { justify-content: flex-start; text-align: left; padding-left: 4px; display:flex; align-items:center; border-right: var(--b-inner); font-size:6.6pt; font-weight:700; }
-        .meta-row .value { padding: 2px 4px; font-size: 7.4pt; display:flex; align-items:center; justify-content:flex-start; text-align:left; font-weight:700; overflow:hidden; }
+        .meta-row .label { justify-content: flex-start; text-align: left; padding-left: 4px; display:flex; align-items:center; border-right: var(--b-inner); font-size:6.8pt; font-weight:700; }
+        .meta-row .value { padding: 1px 4px; font-size: 7.6pt; display:flex; align-items:center; justify-content:flex-start; text-align:left; font-weight:700; overflow:hidden; }
         .meta-right { background:#fff; }
-        .application-title { height: 22px; flex: 0 0 22px; }
-        .vehicle-info { height: 52px; flex: 0 0 52px; display: grid; grid-template-rows: 26px 26px; border-bottom: var(--b-section); }
+        .application-title { height: 20px; flex: 0 0 20px; font-size:8.8pt; }
+        .vehicle-info { height: 46px; flex: 0 0 46px; display: grid; grid-template-rows: 23px 23px; border-bottom: var(--b-section); }
         .vehicle-row { display: grid; grid-template-columns: 16.5% 41.5% 16.5% 25.5%; border-bottom: var(--b-inner); }
         .vehicle-row:last-child { border-bottom:0; }
         .vehicle-row-bottom { grid-template-columns: 16.5% 25% 16.5% 12% 17% 13%; }
         .vehicle-row .cell { display:flex; align-items:center; justify-content:center; text-align:center; border-right: var(--b-inner); overflow:hidden; }
         .vehicle-row .cell:last-child { border-right:0; }
-        .borrower-heading { height: 20px; flex: 0 0 20px; display:grid; grid-template-columns: 50% 50%; border-bottom: var(--b-section); }
-        .borrower-heading .blackbar { border-bottom:0; min-height:20px; }
+        .borrower-heading { height: 19px; flex: 0 0 19px; display:grid; grid-template-columns: 50% 50%; border-bottom: var(--b-section); }
+        .borrower-heading .blackbar { border-bottom:0; min-height:19px; font-size:8.2pt; }
         .borrower-heading > div:first-child { border-right: var(--b-section); }
         .borrower { display:grid; grid-template-columns: 50% 50%; border-bottom: var(--b-section); }
         .borrower-col { display:flex; flex-direction:column; min-width:0; }
         .borrower-col:first-child { border-right: var(--b-section); }
-        .name-head { height: 24px; display:grid; grid-template-columns: repeat(3,1fr); flex:0 0 24px; border-bottom: var(--b-inner); }
-        .name-head .cell { font-size:6.4pt; border-right: var(--b-inner); }
+        .name-head { height: 21px; display:grid; grid-template-columns: repeat(3,1fr); flex:0 0 21px; border-bottom: var(--b-inner); }
+        .name-head .cell { font-size:6.6pt; border-right: var(--b-inner); }
         .name-head .cell:last-child { border-right:0; }
-        .name-entry { height: 24px; display:grid; grid-template-columns: repeat(3,1fr); flex:0 0 24px; border-bottom: var(--b-inner); }
+        .name-entry { height: 21px; display:grid; grid-template-columns: repeat(3,1fr); flex:0 0 21px; border-bottom: var(--b-inner); }
         .name-entry .cell { background:#fff; border-right: var(--b-inner); }
         .name-entry .cell:last-child { border-right:0; }
-        .field-row { display:grid; grid-template-columns: 33.4% 66.6%; height: 26px; flex:0 0 26px; border-bottom: var(--b-inner); }
+        .field-row { display:grid; grid-template-columns: 33.4% 66.6%; height: 22px; flex:0 0 22px; border-bottom: var(--b-inner); }
         .field-row:last-child { border-bottom:0; }
         .field-row .cell { display:flex; align-items:center; overflow:hidden; }
-        .field-row .label { width:100%; height:100%; display:flex; align-items:center; justify-content:center; border-right: var(--b-inner); padding:2px 3px; }
-        .field-row .value { flex:1; height:100%; background:#fff; display:flex; align-items:center; justify-content:center; text-align:center; padding:2px 4px; }
-        .relation { height: 24px; flex:0 0 24px; display:grid; grid-template-columns:33% 50% 17%; border-bottom: var(--b-section); }
-        .relation .cell { display:flex; align-items:center; justify-content:center; font-weight:700; font-size:6.6pt; border-right: var(--b-inner); overflow:hidden; }
+        .field-row .label { width:100%; height:100%; display:flex; align-items:center; justify-content:center; border-right: var(--b-inner); padding:1px 3px; font-size:6.8pt; }
+        .field-row .value { flex:1; height:100%; background:#fff; display:flex; align-items:center; justify-content:center; text-align:center; padding:1px 4px; }
+        .relation { height: 22px; flex:0 0 22px; display:grid; grid-template-columns:33% 50% 17%; border-bottom: var(--b-section); }
+        .relation .cell { display:flex; align-items:center; justify-content:center; font-weight:700; font-size:6.8pt; border-right: var(--b-inner); overflow:hidden; }
         .relation .cell:last-child { border-right:0; }
-        .relation .blank { background:#fff; justify-content:center; text-align:center; padding:2px 4px; font-size:7.2pt; }
-        .address-head { height: 24px; flex:0 0 24px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
-        .address-head .blackbar { border-bottom:0; min-height:24px; font-size:7.2pt; }
+        .relation .blank { background:#fff; justify-content:center; text-align:center; padding:1px 4px; font-size:7.2pt; }
+        .address-head { height: 20px; flex:0 0 20px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
+        .address-head .blackbar { border-bottom:0; min-height:20px; font-size:7.2pt; }
         .address-head > div:first-child { border-right: var(--b-section); }
-        .address-block { height: 26px; flex:0 0 26px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-inner); }
+        .address-block { height: 22px; flex:0 0 22px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-inner); }
         .address-block > div:first-child { border-right: var(--b-section); }
-        .address-block .cell { background:#fff; padding:3px 4px; font-size:7pt; font-weight:700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden; word-break:break-word; }
-        .housing { height: 78px; flex:0 0 78px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
-        .housing-col { display:grid; grid-template-rows: 24px 24px 30px; }
+        .address-block .cell { background:#fff; padding:2px 4px; font-size:7pt; font-weight:700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden; word-break:break-word; }
+        .housing { height: 66px; flex:0 0 66px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
+        .housing-col { display:grid; grid-template-rows: 20px 20px 26px; }
         .housing-col:first-child { border-right: var(--b-section); }
         .checkline { display:grid; grid-template-columns: 12% 18% 12% 18% 12% 28%; border-bottom: var(--b-inner); }
         .checkline .cell { display:flex; align-items:center; justify-content:center; gap:4px; font-size:6.4pt; font-weight:700; border-right: var(--b-inner); }
@@ -223,35 +224,35 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
         .housing-values { display:grid; grid-template-columns:repeat(3,1fr); }
         .housing-values .cell { background:#fff; border-right: var(--b-inner); }
         .housing-values .cell:last-child { border-right:0; }
-        .employer-head { height: 24px; flex:0 0 24px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
-        .employer-head .blackbar { border-bottom:0; min-height:24px; font-size:7.2pt; }
+        .employer-head { height: 20px; flex:0 0 20px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
+        .employer-head .blackbar { border-bottom:0; min-height:20px; font-size:7.2pt; }
         .employer-head > div:first-child { border-right: var(--b-section); }
-        .employer-address-head { height: 24px; flex:0 0 24px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-inner); }
+        .employer-address-head { height: 20px; flex:0 0 20px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-inner); }
         .employer-address-head > div:first-child { border-right: var(--b-section); }
-        .employer-address-head .blackbar { background:#c9c9c9; color:#000; font-size:6.6pt; border-bottom:0; min-height:24px; }
-        .employer-address { height: 30px; flex:0 0 30px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
+        .employer-address-head .blackbar { background:#c9c9c9; color:#000; font-size:6.6pt; border-bottom:0; min-height:20px; }
+        .employer-address { height: 24px; flex:0 0 24px; display:grid; grid-template-columns:50% 50%; border-bottom: var(--b-section); }
         .employer-address > div:first-child { border-right: var(--b-section); }
-        .employer-address .cell { background:#fff; padding:3px 4px; font-size:7pt; font-weight:700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden; word-break:break-word; }
+        .employer-address .cell { background:#fff; padding:2px 4px; font-size:7pt; font-weight:700; display:flex; align-items:center; justify-content:center; text-align:center; overflow:hidden; word-break:break-word; }
         .employment { display:grid; grid-template-columns:50% 50%; flex:1 1 auto; min-height:0; border-bottom: var(--b-section); }
         .employment-col { display:grid; grid-template-rows:repeat(10, minmax(0,1fr)); min-height:0; }
         .employment-col:first-child { border-right: var(--b-section); }
         .employment-row { display:grid; grid-template-columns:33.4% 66.6%; min-height:0; border-bottom: var(--b-inner); }
         .employment-row:last-child { border-bottom:0; }
-        .employment-row .label { display:flex; align-items:center; justify-content:center; border-right: var(--b-inner); padding:2px 3px; }
-        .employment-row .value { background:#fff; display:flex; align-items:center; justify-content:center; text-align:center; padding:2px 4px; overflow:hidden; word-break:break-word; }
-        .additional-title { height:22px; flex:0 0 22px; }
-        .additional-space { height:42px; flex:0 0 42px; border-bottom: var(--b-section); background:#fff; }
-        .additional-grid { height:75px; flex:0 0 75px; display:grid; grid-template-rows:repeat(3,1fr); border-bottom: var(--b-section); }
+        .employment-row .label { display:flex; align-items:center; justify-content:center; border-right: var(--b-inner); padding:1px 3px; font-size:6.6pt; line-height:1.05; }
+        .employment-row .value { background:#fff; display:flex; align-items:center; justify-content:center; text-align:center; padding:1px 4px; overflow:hidden; word-break:break-word; font-size:7.2pt; }
+        .additional-title { height:20px; flex:0 0 20px; font-size:8.2pt; }
+        .additional-space { height:14px; flex:0 0 14px; border-bottom: var(--b-section); background:#fff; }
+        .additional-grid { height:66px; flex:0 0 66px; display:grid; grid-template-rows:repeat(3,1fr); border-bottom: var(--b-section); }
         .additional-row { display:grid; grid-template-columns:16.5% 8.5% 16.5% 8.5% 17% 8.5% 24.5%; border-bottom: var(--b-inner); }
         .additional-row:last-child { border-bottom:0; }
-        .additional-row .cell { display:flex; align-items:center; justify-content:center; text-align:center; font-size:6.3pt; font-weight:700; border-right: var(--b-inner); overflow:hidden; padding:1px 2px; }
+        .additional-row .cell { display:flex; align-items:center; justify-content:center; text-align:center; font-size:6.4pt; font-weight:700; border-right: var(--b-inner); overflow:hidden; padding:1px 2px; }
         .additional-row .cell:last-child { border-right:0; }
         .additional-row .cell.check { background:#fff; }
-        .legal { min-height:36px; flex:0 0 36px; border-bottom: var(--b-inner); font-size:5.8pt; line-height:1.18; padding:3px 4px; text-align:center; display:flex; align-items:center; justify-content:center; }
-        .source { height:14px; flex:0 0 14px; text-align:center; padding:2px 6px 0; font-size:5.8pt; display:flex; align-items:center; justify-content:center; }
+        .legal { min-height:32px; flex:0 0 auto; border-bottom: var(--b-inner); font-size:6.2pt; line-height:1.15; padding:2px 4px; text-align:center; display:flex; align-items:center; justify-content:center; }
+        .source { height:14px; flex:0 0 14px; text-align:center; padding:1px 6px 0; font-size:6pt; display:flex; align-items:center; justify-content:center; }
         @media print {
-          html, body { width:8.2in; height:13.08in; background:#fff; margin:0; padding:0; }
-          .sheet { margin:0; box-shadow:none; width:8.2in; height:13.08in; }
+          html, body { width:210mm; height:297mm; background:#fff; margin:0; padding:0; }
+          .sheet { margin:0; box-shadow:none; width:210mm; height:297mm; }
           .toolbar { display:none !important; }
         }
         @media screen { body { background:#e9e9e9; } .sheet { box-shadow:0 1px 6px rgba(0,0,0,.2); } }
@@ -269,7 +270,7 @@ export function FinancingApplicationPrintDocument({ app, lead, borrowers }: { ap
           <div className="top-fields">
             <div className="top-field"><div className="top-label">BEST TIME TO CALL</div><div className="top-value">{displayValue(app.best_time_to_call)}</div></div>
             <div className="top-field"><div className="top-label">ATTACHMENTS</div><div className="top-value">{displayValue(app.attachments_note)}</div></div>
-            <div className="top-field"><div className="top-label">REMARKS / DOMAIN EMAIL</div><div className="top-value">{displayValue(app.domain_email || app.remarks)}</div></div>
+            <div className="top-field remarks"><div className="top-label">REMARKS / DOMAIN EMAIL</div><div className="top-value">{displayValue(app.domain_email || app.remarks)}</div></div>
           </div>
         </header>
 
