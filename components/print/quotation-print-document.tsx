@@ -82,9 +82,9 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
   const ltoText = clean(p.lto_text) || "F R E E";
 
   const cash = computeCashQuotationTotals({ unitPrice, discountAmount: discount, ltoAmount, insuranceText: p.insurance_text });
-  const cashInsuranceDisplay = cash.insurance.kind === "amount" ? `PHP ${peso(cash.insuranceAmount)}` : clean(p.insurance_text) || "c/o MAA";
+  const cashInsuranceText = clean(p.insurance_text);
   const fin = computeFinancingQuotationTotals({ grossCashOut: Number(p.total_dp || 0), insuranceText: p.insurance_text });
-  const finInsuranceDisplay = fin.insurance.kind === "amount" ? `(PHP ${peso(fin.insuranceAmount)})` : (clean(p.insurance_text) || ltoText);
+  const finInsuranceText = clean(p.insurance_text);
 
   const customerName = clean(p.customer_name) || "Customer";
   const customerTitle = clean(p.customer_title);
@@ -125,8 +125,11 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
         .quote-table td:first-child { width: 43.2%; }
         .quote-table .label { background: linear-gradient(transparent 0 12%, #ffff00 12% 88%, transparent 88%); }
         .quote-table .value { padding-left: 8px; font-weight: 700; }
-        .quote-table .currency { display: inline-block; width: .48in; }
-        .quote-table .amount { margin-left: .05in; }
+        .quote-table .value.plain { text-align:left; }
+        .quote-table .value.align-cell { padding-left: 8px; text-align:left; }
+        .amt-block { display:inline-grid; grid-template-columns: 0.48in 1.12in; align-items:baseline; width:1.6in; }
+        .amt-cur { display:block; text-align:left; white-space:nowrap; }
+        .amt-val { display:block; text-align:right; white-space:nowrap; font-variant-numeric: tabular-nums; }
         .quote-table .center { text-align: center; letter-spacing: 0; }
         .free-title { position: absolute; left: .89in; top: 5.98in; font-size: 12px; font-weight: 700; }
         .free-list { position: absolute; left: 1.02in; right: .60in; top: 6.28in; display: grid; grid-template-columns: 1fr 1fr; column-gap: .42in; font-size: 12px; line-height: 1.34; }
@@ -172,26 +175,30 @@ export function QuotationPrintDocument({ p }: { p: QuotationPrintPayload }) {
 
       <table className="quote-table">
         <tbody>
-          <tr><td><span className="label">MODEL:</span></td><td className="value">{modelLine}</td></tr>
-          <tr><td><span className="label">UNIT PRICE:</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(unitPrice)}</span></td></tr>
+          <tr><td><span className="label">MODEL:</span></td><td className="value plain">{modelLine}</td></tr>
+          <tr><td><span className="label">UNIT PRICE:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur">PHP</span><span className="amt-val">{peso(unitPrice)}</span></span></td></tr>
           {type === "financing" ? (
             <>
-              <tr><td><span className="label">{dpPercent || 0}% DOWN PAYMENT:</span></td><td className="value"><span className="currency"></span><span className="amount">{peso(dpAmount)}</span></td></tr>
-              <tr><td><span className="label">{ltoYears} YRS LTO REGISTRATION:</span></td><td className="value center">{ltoText}</td></tr>
-              <tr><td><span className="label">1YR COMPREHENSIVE INSURANCE w/ TPL:</span></td><td className="value center">{finInsuranceDisplay}</td></tr>
-              <tr><td><span className="label">BANK FEES:</span></td><td className="value center">{ltoText}</td></tr>
-              <tr><td><span className="label">DISCOUNT:</span></td><td className="value center">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
-              <tr><td><span className="label">TOTAL DOWN PAYMENT:</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(fin.netCashOut)}</span></td></tr>
-              <tr><td><span className="label">{termYears || ""}YRS AMORTIZATION</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(monthly)}</span></td></tr>
-              <tr><td><span className="label">COLOR OPTIONS:</span></td><td className="value">{clean(p.color_options)}</td></tr>
+              <tr><td><span className="label">{dpPercent || 0}% DOWN PAYMENT:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{peso(dpAmount)}</span></span></td></tr>
+              <tr><td><span className="label">{ltoYears} YRS LTO REGISTRATION:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{ltoText}</span></span></td></tr>
+              <tr><td><span className="label">1YR COMPREHENSIVE INSURANCE w/ TPL:</span></td><td className="value align-cell">{fin.insurance.kind === "amount"
+                ? <span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{`(PHP ${peso(fin.insuranceAmount)})`}</span></span>
+                : <span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{finInsuranceText}</span></span>}</td></tr>
+              <tr><td><span className="label">BANK FEES:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{ltoText}</span></span></td></tr>
+              <tr><td><span className="label">DISCOUNT:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{discount ? `(${peso(discount)})` : "(0.00)"}</span></span></td></tr>
+              <tr><td><span className="label">TOTAL DOWN PAYMENT:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur">PHP</span><span className="amt-val">{peso(fin.netCashOut)}</span></span></td></tr>
+              <tr><td><span className="label">{termYears || ""}YRS AMORTIZATION</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur">PHP</span><span className="amt-val">{peso(monthly)}</span></span></td></tr>
+              <tr><td><span className="label">COLOR OPTIONS:</span></td><td className="value plain">{clean(p.color_options)}</td></tr>
             </>
           ) : (
             <>
-              <tr><td><span className="label">{ltoYears} YRS LTO REG:</span></td><td className="value center">{ltoAmount > 0 ? peso(ltoAmount) : ""}</td></tr>
-              <tr><td><span className="label">COMPREHENSIVE INSURANCE:</span></td><td className="value center">{cashInsuranceDisplay}</td></tr>
-              <tr><td><span className="label">DISCOUNT:</span></td><td className="value center">{discount ? `(${peso(discount)})` : "(0.00)"}</td></tr>
-              <tr><td><span className="label">TOTAL:</span></td><td className="value"><span className="currency">PHP</span><span className="amount">{peso(cash.netCashOut)}</span></td></tr>
-              <tr><td><span className="label">COLOR OPTIONS:</span></td><td className="value">{clean(p.color_options)}</td></tr>
+              <tr><td><span className="label">{ltoYears} YRS LTO REG:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{ltoAmount > 0 ? peso(ltoAmount) : ""}</span></span></td></tr>
+              <tr><td><span className="label">COMPREHENSIVE INSURANCE:</span></td><td className="value align-cell">{cash.insurance.kind === "amount"
+                ? <span className="amt-block"><span className="amt-cur">PHP</span><span className="amt-val">{peso(cash.insuranceAmount)}</span></span>
+                : <span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{cashInsuranceText}</span></span>}</td></tr>
+              <tr><td><span className="label">DISCOUNT:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur"></span><span className="amt-val">{discount ? `(${peso(discount)})` : "(0.00)"}</span></span></td></tr>
+              <tr><td><span className="label">TOTAL:</span></td><td className="value align-cell"><span className="amt-block"><span className="amt-cur">PHP</span><span className="amt-val">{peso(cash.netCashOut)}</span></span></td></tr>
+              <tr><td><span className="label">COLOR OPTIONS:</span></td><td className="value plain">{clean(p.color_options)}</td></tr>
             </>
           )}
         </tbody>

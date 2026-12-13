@@ -41,7 +41,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
   const [discountAmount, setDiscountAmount] = useState("0");
   const [ltoYears, setLtoYears] = useState("3");
   const [ltoAmount, setLtoAmount] = useState("0");
-  const [insuranceText, setInsuranceText] = useState("c/o MAA");
+  const [insuranceText, setInsuranceText] = useState("");
   // financing
   const [dpPercent, setDpPercent] = useState("20");
   const [dpAmount, setDpAmount] = useState("0");
@@ -146,7 +146,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
     const p = row.payload || {};
     setSavedId(row.id); setType(row.type || 'cash'); setLeadId(row.lead_id || ''); setCostingId(row.costing_id || '');
     setQuotationDate(row.quotation_date || quotationDate); setCustomerName(row.customer_name || p.customer_name || ''); setModelYear(String(p.model_year || modelYear)); setMake(p.make || 'TOYOTA'); setVariant(p.variant || ''); setVehicleQuery(p.variant || ''); setSelectedVehicleId(''); setColorOptions(p.color_options || '');
-    setUnitPrice(String(p.unit_price ?? 0)); setDiscountAmount(String(p.discount_amount ?? 0)); setLtoYears(String(p.lto_years || 3)); setLtoAmount(String(p.lto_amount ?? 0)); setInsuranceText(p.insurance_text || 'c/o MAA');
+    setUnitPrice(String(p.unit_price ?? 0)); setDiscountAmount(String(p.discount_amount ?? 0)); setLtoYears(String(p.lto_years || 3)); setLtoAmount(String(p.lto_amount ?? 0)); setInsuranceText(p.insurance_text ?? "");
     setDpPercent(String(p.dp_percent ?? 20)); setDpAmount(String(p.dp_amount ?? 0)); setTermMonths(String(p.term_months ?? 60)); setMonthlyAmort(String(p.monthly_amortization ?? 0)); setTotalDp(String(p.total_dp ?? 0)); setLtoText(p.lto_text || 'F R E E'); setFreebie1(p.freebie_1 || freebie1); setWarrantyYears(String(p.warranty_years || 5));
     setMsg(`Loaded quotation ${row.quotation_code || row.id}`);
   }
@@ -223,7 +223,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
             {type === 'cash' ? (<>
               <div className="space-y-1"><Label>LTO years</Label><Input type="number" value={ltoYears} onChange={e=>setLtoYears(e.target.value)} /></div>
               <div className="space-y-1"><Label>LTO amount</Label><Input type="number" value={ltoAmount} onChange={e=>setLtoAmount(e.target.value)} /></div>
-              <div className="space-y-1 sm:col-span-2"><Label>Insurance</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. c/o MAA or 13,061" />
+              <div className="space-y-1 sm:col-span-2"><Label>Insurance</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. 23,039" />
                 <div className="text-[11px] text-muted-foreground">
                   {parseInsuranceInput(insuranceText).kind === 'amount'
                     ? 'Numeric amount detected: will be added to total cash-out once.'
@@ -237,7 +237,7 @@ export function QuotationGenerator({ leads, defaultLeadId, defaultCostingId, def
               <div className="space-y-1"><Label>Term (months)</Label><Input type="number" value={termMonths} onChange={e=>setTermMonths(e.target.value)} /></div>
               <div className="space-y-1"><Label>Monthly amortization</Label><Input type="number" value={monthlyAmort} onChange={e=>setMonthlyAmort(e.target.value)} /></div>
               <div className="space-y-1"><Label>LTO/Insurance/Bank fees text</Label><Input value={ltoText} onChange={e=>setLtoText(e.target.value)} /></div>
-              <div className="space-y-1 sm:col-span-2"><Label>Insurance</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. c/o MAA or 13,061" />
+              <div className="space-y-1 sm:col-span-2"><Label>Insurance</Label><Input value={insuranceText} onChange={e=>setInsuranceText(e.target.value)} placeholder="e.g. 23,039" />
                 <div className="text-[11px] text-muted-foreground">
                   {financingInsurance.kind === 'amount'
                     ? 'Numeric amount detected: will be deducted from total down payment/cash-out once (after existing cash-out).'
