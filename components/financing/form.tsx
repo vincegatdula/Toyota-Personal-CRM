@@ -532,6 +532,7 @@ export function FinancingForm({
             <input type="checkbox" checked={hasCoBorrower} onChange={(e) => onToggleCoBorrower(e.target.checked)} />
             Include co-borrower / co-maker details
           </label>
+          {hasCoBorrower ? <input type="hidden" name="has_co_borrower" value="true" /> : null}
           {coExisting && !hasCoBorrower ? <p className="text-[11px] text-amber-700 dark:text-amber-300">Co-borrower record exists and will be removed when you save.</p> : null}
         </CardContent>
       </Card>

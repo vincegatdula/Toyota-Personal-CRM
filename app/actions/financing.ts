@@ -69,8 +69,9 @@ async function syncLeadForFinancing(
 
 function hasBorrowerData(b: Record<string, unknown> | undefined | null) {
   if (!b) return false;
+  const ignored = new Set(["relationship_to_principal", "financing_application_id", "owner_id", "borrower_role", "updated_at", "created_at"]);
   return Object.entries(b).some(([k, v]) => {
-    if (k === "relationship_to_principal") return false;
+    if (ignored.has(k)) return false;
     return v !== undefined && v !== null && String(v).trim() !== "";
   });
 }
@@ -243,8 +244,13 @@ export async function saveFinancing(
 
     const principalRaw = borrowerPayload("principal") as unknown as Record<string, unknown>;
     const coBorrowerRaw = borrowerPayload("co_borrower") as unknown as Record<string, unknown>;
+    const coBorrowerFieldsSubmitted = Object.keys(raw).some((k) => k.startsWith("co_borrower_"));
     const principalData = hasBorrowerData(principalRaw) ? principalRaw : null;
-    const coBorrowerData = parsed.has_co_borrower && hasBorrowerData(coBorrowerRaw) ? coBorrowerRaw : null;
+    // Save co-borrower when explicitly enabled or when co-borrower fields were submitted with data.
+    // Never save/delete ambiguously when removal is explicitly requested.
+    const coBorrowerData = !parsed.remove_co_borrower && (parsed.has_co_borrower || coBorrowerFieldsSubmitted) && hasBorrowerData(coBorrowerRaw)
+      ? coBorrowerRaw
+      : null;
     const wantsCoBorrowerRemove = Boolean(id && parsed.remove_co_borrower && !parsed.has_co_borrower);
 
     async function upsertBorrowers(financingApplicationId: string) {
@@ -339,7 +345,8 @@ export async function saveFinancing(
               throw new Error("Application was saved, but borrower details require migration 0011_financing_borrower_details.sql. Please apply migration before saving borrower details.");
             }
           } else {
-            throw e;
+            const msg = e instanceof Error ? e.message : String(e);
+            throw new Error(`Application was saved, but borrower/co-borrower details could not be saved: ${msg}. Please review the borrower fields and save again.`);
           }
         }
         redirectTo = "/financing";
@@ -383,7 +390,8 @@ export async function saveFinancing(
               throw new Error(`Application ${data.id} was created, but borrower details require migration 0011_financing_borrower_details.sql. Please apply migration before saving borrower details.`);
             }
           } else {
-            throw e;
+            const msg = e instanceof Error ? e.message : String(e);
+            throw new Error(`Application was created, but borrower/co-borrower details could not be saved: ${msg}. Please reopen the application and save borrower details again.`);
           }
         }
         await supabase.from("lead_activities").insert({
